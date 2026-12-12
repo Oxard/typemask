@@ -1,0 +1,80 @@
+import {anchors,anchorNames,below,formOf,info,isLetter,isMark,lamPairs,ligatures} from './arabic';
+const W=(...v)=>{const b=new Uint8Array(2*v.length),d=new DataView(b.buffer);v.forEach((n,i)=>d.setUint16(i*2,n));return b;};
+const T=s=>Uint8Array.from(s,c=>c.charCodeAt(0));
+const cat=(...xs)=>{const a=new Uint8Array(xs.reduce((n,x)=>n+x.length,0));let p=0;for(const x of xs){a.set(x,p);p+=x.length;}return a;};
+// Offsets in OpenType layout tables are relative to their enclosing structure.
+function linked(head,records){
+  let off=head.length+records.reduce((n,[prefix])=>n+prefix.length+2,0);
+  const fields=[],children=[];
+  for(const [prefix,child] of records){
+    if(child&&off>65535)throw Error('Layout table exceeds 64 KB. Reduce the pair list.');
+    fields.push(prefix,W(child?off:0));if(child){off+=child.length;children.push(child);}
+  }
+  return cat(head,...fields,...children);
+}
+const list=(head,children)=>linked(head,children.map(x=>[W(),x]));
+const cov=ids=>W(1,ids.length,...ids);
+const anc=point=>point?W(1,...point):null;
+const langs=indices=>W(0,65535,indices.length,...indices);
+function layout(features){
+  const lookups=[],entries=[];
+  for(const [name,items] of Object.entries(features).sort(([a],[b])=>a<b?-1:1)){
+    if(!items.length)continue;
+    const indices=[];for(const [type,flags,sub] of items){indices.push(lookups.length);lookups.push(list(W(type,flags,1),[sub]));}
+    entries.push([name,W(0,indices.length,...indices)]);
+  }
+  if(!entries.length)return null;
+  const scripts=[];
+  for(const script of ['DFLT','arab','latn']){
+    const indices=entries.flatMap(([name],i)=>name==='kern'||script==='arab'?[i]:[]);
+    if(indices.length)scripts.push([T(script),cat(W(4,0),langs(indices))]);
+  }
+  return list(W(1,0),[linked(W(scripts.length),scripts),linked(W(entries.length),entries.map(([n,b])=>[T(n),b])),list(W(lookups.length),lookups)]);
+}
+function sub1(rows){
+  const values=rows.map(r=>r[1]);return cat(W(2,6+2*rows.length,rows.length,...values),cov(rows.map(r=>r[0])));
+}
+function ligSub(rows){
+  const groups=new Map();for(const [first,second,target] of rows){if(!groups.has(first))groups.set(first,[]);groups.get(first).push(W(target,2,second));}
+  const keys=[...groups.keys()].sort((a,b)=>a-b),sets=keys.map(k=>list(W(groups.get(k).length),groups.get(k)));
+  const off=6+2*keys.length+sets.reduce((n,b)=>n+b.length,0);
+  return cat(list(W(1,off,keys.length),sets),cov(keys));
+}
+function markSub(markRows,baseRows,type){
+  const ma=linked(W(markRows.length),markRows.map(r=>[W(0),anc(r.point)]));
+  const ba=type===5?list(W(baseRows.length),baseRows.map(r=>list(W(2),r.points.map(anc)))):list(W(baseRows.length),baseRows.map(r=>anc(r.points[0])));
+  const mc=cov(markRows.map(r=>r.gid)),bc=cov(baseRows.map(r=>r.gid));
+  return cat(W(1,12,12+mc.length,1,12+mc.length+bc.length,12+mc.length+bc.length+ma.length),mc,bc,ma,ba);
+}
+function cursive(rows){
+  const coverage=cov(rows.map(r=>r.gid)),data=list(W(1,0,rows.length),rows.flatMap(r=>[anc(r.entry),anc(r.exit)]));
+  new DataView(data.buffer).setUint16(2,data.length);return cat(data,coverage);
+}
+export function shapeTables(index,s,pair){
+  const gsub={init:[],medi:[],fina:[],rlig:[]},gpos={kern:pair.map(sub=>[2,8,sub]),mark:[],mkmk:[],curs:[]};
+  const all=[...index].map(([cp,gid])=>({cp,gid,a:anchors(cp,s.glyphs[cp]||{width:320},s.metrics)}));
+  for(const [feature,form] of [['init','initial'],['medi','medial'],['fina','final']]){
+    const rows=all.filter(r=>index.has(formOf(r.cp,form))).map(r=>[r.gid,index.get(formOf(r.cp,form))]);
+    if(rows.length)gsub[feature].push([1,0,sub1(rows)]);
+  }
+  const ligs=[];
+  for(let i=0;i<4;i++)for(let j=0;j<2;j++){
+    const ids=[formOf(0x644,j?'medial':'initial'),formOf(lamPairs[i],'final'),ligatures[i*2+j]].map(k=>index.get(k));
+    if(ids.every(id=>id!==undefined))ligs.push(ids);
+  }
+  if(ligs.length)gsub.rlig.push([4,8,ligSub(ligs)]);
+  const bases=all.filter(r=>isLetter(r.cp)&&!ligatures.includes(r.cp)),lig=all.filter(r=>ligatures.includes(r.cp));
+  const curs=all.filter(r=>anchorNames(r.cp).some(k=>k==='entry'||k==='exit')).map(r=>{
+    const names=anchorNames(r.cp);return {gid:r.gid,entry:names.includes('entry')&&r.a.entry,exit:names.includes('exit')&&r.a.exit};});
+  if(curs.length)gpos.curs.push([3,9,cursive(curs)]);
+  for(const lower of [false,true]){
+    const key=lower?'bottom':'top',marks=all.filter(r=>isMark(r.cp)&&below(r.cp)===lower);
+    if(!marks.length)continue;
+    const mr=marks.map(r=>({gid:r.gid,point:r.a.attach}));
+    for(const [type,rows,feature] of [[4,bases,'mark'],[5,lig,'mark'],[6,marks,'mkmk']]){
+      if(rows.length)gpos[feature].push([type,0,markSub(mr,rows.map(r=>({gid:r.gid,points:type===5?[r.a[key],r.a[key+'2']]:[r.a[key]]})),type)]);
+    }
+  }
+  const classes=all.map(r=>ligatures.includes(r.cp)?2:isMark(r.cp)?3:1);
+  return {GSUB:layout(gsub),GPOS:layout(gpos),GDEF:cat(W(1,0,12,0,0,0),W(1,1,classes.length,...classes))};
+}
