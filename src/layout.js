@@ -1,3 +1,4 @@
+import {shapedSequence} from './ligs';
 import {anchors,anchorNames,below,formOf,info,isLetter,isMark,lamPairs,ligatures} from './arabic';
 const W=(...v)=>{const b=new Uint8Array(2*v.length),d=new DataView(b.buffer);v.forEach((n,i)=>d.setUint16(i*2,n));return b;};
 const T=s=>Uint8Array.from(s,c=>c.charCodeAt(0));
@@ -20,7 +21,9 @@ const langs=indices=>W(0,65535,indices.length,...indices);
 const arabicOnly=new Set(['init','medi','fina','rlig','curs','mark','mkmk']);
 function layout(features){
   const lookups=[],entries=[];
-  for(const [name,items] of Object.entries(features).sort(([a],[b])=>a<b?-1:1)){
+  // Lookup order matters outside HarfBuzz: joining forms, then lam-alef, then word ligatures, then the rest.
+  const rank=n=>({fina:0,init:0,medi:0,rlig:1,liga:2,dlig:2})[n]??3;
+  for(const [name,items] of Object.entries(features).sort(([a],[b])=>rank(a)-rank(b)||(a<b?-1:1))){
     if(!items.length)continue;
     const indices=[];for(const [type,flags,sub] of items){indices.push(lookups.length);lookups.push(list(W(type,flags,1),[sub]));}
     entries.push([name,W(0,indices.length,...indices)]);
@@ -36,8 +39,14 @@ function layout(features){
 function sub1(rows){
   const values=rows.map(r=>r[1]);return cat(W(2,6+2*rows.length,rows.length,...values),cov(rows.map(r=>r[0])));
 }
+// rows: [component1, component2, ..., ligature]. Longer ligatures are tried first within a set.
 function ligSub(rows){
-  const groups=new Map();for(const [first,second,target] of rows){if(!groups.has(first))groups.set(first,[]);groups.get(first).push(W(target,2,second));}
+  const groups=new Map();
+  for(const row of rows){
+    const first=row[0],rest=row.slice(1,-1),target=row[row.length-1];
+    if(!groups.has(first))groups.set(first,[]);groups.get(first).push({n:rest.length,b:W(target,rest.length+1,...rest)});
+  }
+  for(const [k,v] of groups)groups.set(k,v.sort((a,b)=>b.n-a.n).map(x=>x.b));
   const keys=[...groups.keys()].sort((a,b)=>a-b),sets=keys.map(k=>list(W(groups.get(k).length),groups.get(k)));
   const off=6+2*keys.length+sets.reduce((n,b)=>n+b.length,0);
   return cat(list(W(1,off,keys.length),sets),cov(keys));
@@ -57,7 +66,7 @@ function cursive(rows){
   const coverage=cov(rows.map(r=>r.gid)),data=list(W(1,0,rows.length),rows.flatMap(r=>[anc(r.entry),anc(r.exit)]));
   new DataView(data.buffer).setUint16(2,data.length);return cat(data,coverage);
 }
-export function shapeTables(index,s,alts,pair){
+export function shapeTables(index,s,alts,pair,words=[]){
   const gsub={init:[],medi:[],fina:[],rlig:[]},gpos={kern:pair.map(sub=>[2,8,sub]),mark:[],mkmk:[],curs:[]};
   const encoded=[...index].map(([cp,gid])=>({cp,gid,a:anchors(cp,s.glyphs[cp]||{width:320},s.metrics)}));
   // Alternates take their base's anchors, joins and mark classes. Their gids follow the encoded glyphs.
@@ -72,6 +81,11 @@ export function shapeTables(index,s,alts,pair){
     if(ids.every(id=>id!==undefined))ligs.push(ids);
   }
   if(ligs.length)gsub.rlig.push([4,8,ligSub(ligs)]);
+  // Special words: the drawn ligature replaces the shaped letters, ignoring marks between them.
+  for(const tag of ['liga','dlig']){
+    const rows=words.filter(w=>w.tag===tag&&index.has(w.cp)).map(w=>shapedSequence(w.cps).map(cp=>index.get(cp)).concat(index.get(w.cp))).filter(r=>r.every(id=>id!==undefined));
+    if(rows.length)gsub[tag]=[[4,8,ligSub(rows)]];
+  }
   const byTag=new Map(),choices=new Map();
   for(const x of alts){
     const base=index.get(x.cp);
@@ -80,7 +94,8 @@ export function shapeTables(index,s,alts,pair){
   }
   for(const [tag,rows] of byTag)gsub[tag]=[[1,0,sub1(rows.sort((a,b)=>a[0]-b[0]))]];
   if(choices.size)gsub.aalt=[[3,0,altSub(choices)]];
-  const bases=all.filter(r=>isLetter(r.cp)&&!ligatures.includes(r.cp)),lig=all.filter(r=>ligatures.includes(r.cp));
+  const wordCps=new Set(words.map(w=>w.cp));
+  const bases=all.filter(r=>(isLetter(r.cp)||wordCps.has(r.cp))&&!ligatures.includes(r.cp)),lig=all.filter(r=>ligatures.includes(r.cp));
   const curs=all.filter(r=>anchorNames(r.cp).some(k=>k==='entry'||k==='exit')).map(r=>{
     const names=anchorNames(r.cp);return {gid:r.gid,entry:names.includes('entry')&&r.a.entry,exit:names.includes('exit')&&r.a.exit};});
   if(curs.length)gpos.curs.push([3,9,cursive(curs)]);

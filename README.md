@@ -19,6 +19,20 @@ Extract the entire ZIP. In Figma desktop use **Plugins → Development → Impor
 
 اكتب في حقل **البدائل** سطرًا لكل بديل: المحرف، ثم الشكل العربي إن وُجد (منفصل، أولي، وسطي، نهائي)، ثم وسم الخاصية مثل `ي نهائي salt` أو `a ss01`. يُطبع لكل وسم إطار مستقل. ارسم البديل وحمّله كأي حرف، وجرّبه من **معاينة** بتفعيل الخاصية. يُصدَّر البديل مع حرفه الأصلي ويرث تباعده ومراسيه.
 
+## Special words in 3.1
+
+On Print, type one word per line under **Special words**, for example `الله`, `لله`, `fi`, or `محمد dlig`. Each word prints a wider frame named after it. Draw the whole word there as one shape, then Load Prints. When someone types those letters, the font shows your drawing instead. Vowel marks still sit on top of it.
+
+- Words are on by default (`liga`). Add `dlig` to make a word optional, so it only appears when that feature is turned on.
+- An Arabic word matches when it stands on its own, not joined to the letters around it. `لله` also covers `الله` and `بالله`, because the alef before it does not join forward.
+- `الله` is saved as ﷲ (U+FDF2) and `fi`/`fl`/`ff` as their standard ligature characters. Other words get a private code point that stays the same between prints.
+
+**Lam-alef:** لا only becomes one glyph when its frames (U+FEFB and U+FEFC, plus لأ لإ لآ) are drawn. While they are empty, لا shows as ل + ا, and Preview now says so.
+
+### الكلمات الخاصة في 3.1
+
+في صفحة الطباعة اكتب كلمة في كل سطر تحت «كلمات خاصة»، مثل `الله` أو `لله` أو `محمد dlig`. تُطبع لكل كلمة إطار أعرض باسمها. ارسم الكلمة كاملة كشكل واحد ثم حمّل الرسومات. عند كتابة حروفها يعرض الخط رسمك بدلها. «لله» تغطي «الله» و«بالله» أيضًا. اللام ألف لا تظهر كمحرف واحد إلا بعد رسم إطاراتها، وإلا فتظهر كـ ل + ا.
+
 ## Kerning tab in 3.1
 
 - **Pair editor** — type a pair or pick one, then drag the slider (or use −5 / +5). The preview updates live with the draft value. **Apply** saves it, **Skip** keeps the saved value, and both move to the next pair.

@@ -71,17 +71,22 @@ async function print(m){
       rowY+=Math.max(a.height,b.height)+62;
     }
     manual.resize(2080,rowY+12);const gridY=rowY+106;
-    sheet.resize(sheet.width,gridY+Math.ceil(m.entries.length/cols)*1160);
+    // Letters fill the grid; special words follow in wider frames, one row after another.
+    const wide=e=>e.word?Math.max(1024,Math.ceil((e.width+192)/64)*64):1024;
+    const spots=[];let n=0;for(const e of m.entries)if(!e.word){spots.push([(n%cols)*1120,gridY+Math.floor(n/cols)*1160]);n++;}else spots.push(null);
+    let wx=0,wy=gridY+Math.ceil(n/cols)*1160;
+    m.entries.forEach((e,i)=>{if(!e.word)return;const w=wide(e);if(wx&&wx+w>cols*1120){wx=0;wy+=1160;}spots[i]=[wx,wy];wx+=w+96;});
+    sheet.resize(sheet.width,m.entries.some(e=>e.word)?wy+1160:gridY+Math.ceil(n/cols)*1160);
     for(let i=0;i<m.entries.length;i++){
       if(i&&i%16===0)await new Promise(resolve=>setTimeout(resolve,0));
-      const {cp,alt,width,shift,d,anchors:custom}=m.entries[i];
-      const ch=String.fromCodePoint(cp), name=(isLetter(cp)?ch+' · '+info(cp).form+' / '+({isolated:'منفصل',final:'نهائي',initial:'أولي',medial:'وسطي'})[info(cp).form]:isMark(cp)?'◌'+ch+' · Mark / حركة':ch.trim()||'Space')+(alt?' · '+alt:'')+'  U+'+cp.toString(16).toUpperCase().padStart(4,'0');
-      const f=frame(sheet,name,1024,1024,(i%cols)*1120,gridY+Math.floor(i/cols)*1160);
+      const {cp,alt,word,width,shift,d,anchors:custom}=m.entries[i];
+      const ch=String.fromCodePoint(cp), name=word?word+' · special word / كلمة خاصة  U+'+cp.toString(16).toUpperCase():(isLetter(cp)?ch+' · '+info(cp).form+' / '+({isolated:'منفصل',final:'نهائي',initial:'أولي',medial:'وسطي'})[info(cp).form]:isMark(cp)?'◌'+ch+' · Mark / حركة':ch.trim()||'Space')+(alt?' · '+alt:'')+'  U+'+cp.toString(16).toUpperCase().padStart(4,'0');
+      const W=wide(m.entries[i]),f=frame(sheet,name,W,1024,spots[i][0],spots[i][1]);
       f.fills=paint(1,1,1);f.setPluginData(key,JSON.stringify(alt?{project:m.project,style:m.style,cp,alt}:{project:m.project,style:m.style,cp}));
-      const guides=frame(f,'Guides',1024,1024);guides.setPluginData(role,'guides');
+      const guides=frame(f,'Guides',W,1024);guides.setPluginData(role,'guides');
       const base=m.metrics.asc;
       for(const [title,y,heavy] of [['Ascender',0,false],['Cap height',base-m.metrics.cap,/[A-Z0-9]/.test(ch)],['x-height',base-m.metrics.xh,/[a-z]/.test(ch)],['Baseline',base,true],['Descender',1023,false]]){
-        guide(guides,title,0,y,1024,heavy?2:1,heavy);label(guides,title,8,Math.max(0,y-23),15);
+        guide(guides,title,0,y,W,heavy?2:1,heavy);label(guides,title,8,Math.max(0,y-23),15);
       }
       guide(guides,'Origin',64-shift,0,1,1024,true);guide(guides,'Advance width',64-shift+width,0,1,1024,true);
       if(isLetter(cp)||isMark(cp)){
@@ -92,9 +97,9 @@ async function print(m){
         }
       }
       label(guides,name,64,-46,27,isLetter(cp)||isMark(cp));guides.locked=true;
-      const art=frame(f,'Artwork',1024,1024);art.setPluginData(role,'art');
+      const art=frame(f,'Artwork',W,1024);art.setPluginData(role,'art');
       if(d){
-        const v=figma.createNodeFromSvg('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><path d="'+d+'"/></svg>');
+        const v=figma.createNodeFromSvg('<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="1024" viewBox="0 0 '+W+' 1024"><path d="'+d+'"/></svg>');
         art.appendChild(v);v.x=0;v.y=0;v.name='Glyph outline';v.clipsContent=false;
       }
     }
@@ -106,7 +111,7 @@ function matrix(a,b){
   return a.map(row=>[row[0]*b[0][0]+row[1]*b[1][0],row[0]*b[0][1]+row[1]*b[1][1],row[0]*b[0][2]+row[1]*b[1][2]+row[2]]);
 }
 function extract(f){
-  if(f.width!==1024||f.height!==1024)throw Error('Restore the 1024 × 1024 frame size.');
+  if(f.height!==1024||f.width<1024||f.width%64)throw Error('Restore the 1024 × 1024 frame size.');
   const art=f.children.find(n=>n.getPluginData(role)==='art');
   if(!art)throw Error('Artwork layer is missing.');
   const parts=[];

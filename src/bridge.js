@@ -1,6 +1,7 @@
 import {readEdit,pairLabel} from './kerning';
 import {spacing} from './font';
 import {glyphKey,parseKey,cpOf} from './alts';
+import {ligatureByCp} from './ligs';
 import {isMark,anchorNames,metrics2} from './arabic';
 
 // File bridge: the plugin mirrors a readable snapshot into the Figma file's shared plugin data
@@ -15,11 +16,12 @@ Write: set "suggestions" to JSON {schema:"typemask-suggestions",id,project,style
 Glyph in spacing = one character or a glyph key. Kern value 0 removes a pair. The designer reviews and applies it in the plugin, which then writes "suggestions.result".`;
 
 export function snapshot(p,s){
+  const words=ligatureByCp(p);
   return JSON.stringify({schema:'typemask-bridge',version:1,project:p.id,family:p.family,updated:new Date().toISOString(),activeStyle:s.id,
     styles:p.styles.map(t=>({id:t.id,name:t.name,metrics:t.metrics,
       glyphs:Object.fromEntries(Object.entries(t.glyphs).filter(([,g])=>g.d).map(([k,g])=>{
         const sp=spacing(g),{cp,alt}=parseKey(k);
-        return [k,{char:String.fromCodePoint(cp),...(alt?{feature:alt}:{}),width:g.width,left:sp.left,right:sp.right,...(g.anchors?{anchors:g.anchors}:{})}];
+        return [k,{char:String.fromCodePoint(cp),...(alt?{feature:alt}:{}),...(words.has(cp)?{word:words.get(cp).text}:{}),width:g.width,left:sp.left,right:sp.right,...(g.anchors?{anchors:g.anchors}:{})}];
       })),
       kern:Object.fromEntries(Object.entries(t.kern).map(([k,v])=>[pairLabel(k),v]))}))});
 }

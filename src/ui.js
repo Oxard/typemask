@@ -5,6 +5,7 @@ import {outline,bounds,spacing,compile,psName} from './font';
 import {zipSync} from 'fflate';
 import {snapshot,review,applyChanges,README} from './bridge';
 import {glyphKey,parseKey,cpOf,altOf,isAltKey,altTagsIn,parseAlternates} from './alts';
+import {parseLigatures,ligatureByCp,shapedSequence} from './ligs';
 import svgpath from 'svgpath';
 const $=id=>document.getElementById(id);
 const send=(type,data={})=>parent.postMessage({pluginMessage:{type,...data}},'*');
@@ -12,8 +13,11 @@ const id=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
 const freshStyle=name=>({id:id(),name,ps:'',weight:/bold/i.test(name)?700:400,italic:/italic/i.test(name),widthClass:5,metrics:{asc:800,cap:700,xh:500,...metrics2},glyphs:{},kern:{}});
 const fresh=()=>({schema:'Typemask',formatVersion:4,id:id(),family:'Untitled Sans',version:'1.000',designer:'',website:'',license:'',copyright:'',language:navigator.language.startsWith('ar')?'ar':'en',revision:0,styles:[freshStyle('Regular')]});
 let p=fresh(),s=p.styles[0],active='Print',selected=null,ready=false,busy=false,proofFont=null,proofToken=0,proofFeatures=new Set();
-const defaults=k=>{const cp=cpOf(k);return {width:isMark(cp)?0:/^\s$/u.test(String.fromCodePoint(cp))?320:640,shift:0,d:''};};
-const label=k=>{const cp=cpOf(k),alt=altOf(k);return (String.fromCodePoint(cp).trim()||'Space')+(isLetter(cp)?' · '+tr(info(cp).form):'')+(alt?' · '+alt:'')+' · U+'+cp.toString(16).toUpperCase().padStart(4,'0');};
+const wordOf=cp=>ligatureByCp(p).get(cp);
+// A special word starts as wide as its drawn letters, so its frame proofs at the right size.
+const wordWidth=w=>{const parts=shapedSequence(w.cps).map(c=>s.glyphs[c]);return parts.every(g=>g?.d)?parts.reduce((n,g)=>n+g.width,0):1024;};
+const defaults=k=>{const cp=cpOf(k),w=wordOf(cp);return {width:w?wordWidth(w):isMark(cp)?0:/^\s$/u.test(String.fromCodePoint(cp))?320:640,shift:0,d:''};};
+const label=k=>{const cp=cpOf(k),alt=altOf(k),w=wordOf(cp);if(w)return w.text+' · '+tr('Special word')+(w.tag==='dlig'?' · dlig':'')+' · U+'+cp.toString(16).toUpperCase();return (String.fromCodePoint(cp).trim()||'Space')+(isLetter(cp)?' · '+tr(info(cp).form):'')+(alt?' · '+alt:'')+' · U+'+cp.toString(16).toUpperCase().padStart(4,'0');};
 const note=text=>{$('status').textContent=tr(text);};
 const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const code=cp=>int(cp,32,0x10ffff)&&!(cp>=0xd800&&cp<=0xdfff)&&!(cp>=127&&cp<=159);
@@ -23,7 +27,10 @@ function requireValue(ok,message){if(!ok)throw Error(message);}
 function validate(x){
   requireValue(x?.schema==='Typemask'&&[1,2,3,4].includes(x.formatVersion)&&validName(x.id)&&validName(x.family)&&validVersion(x.version)&&Array.isArray(x.styles)&&x.styles.length,'Invalid or unsupported Typemask project.');
   for(const key of ['designer','website','license','copyright'])requireValue(typeof x[key]==='string','Invalid metadata.');
-  x.formatVersion=4;x.alternates=typeof x.alternates==='string'?x.alternates.slice(0,20000):'';x.language=x.language==='ar'?'ar':'en';
+  x.formatVersion=4;x.alternates=typeof x.alternates==='string'?x.alternates.slice(0,20000):'';
+  x.ligatures=typeof x.ligatures==='string'?x.ligatures.slice(0,20000):'';
+  const lm=x.ligatureMap&&typeof x.ligatureMap==='object'&&!Array.isArray(x.ligatureMap)?x.ligatureMap:{};
+  x.ligatureMap=Object.fromEntries(Object.entries(lm).filter(([k,v])=>typeof k==='string'&&k.length<=48&&int(v,0xe000,0xf8ff)));x.language=x.language==='ar'?'ar':'en';
   requireValue(x.familyAr===undefined||typeof x.familyAr==='string'&&x.familyAr.length<=128,'Invalid metadata.');
   const ids=new Set();
   for(const t of x.styles){
@@ -81,10 +88,17 @@ $('kit').onchange=()=>{
 };
 function chars(){return expand([...new Set([...Array.from($('sets').querySelectorAll(':checked')).map(n=>n.value).join('')+ $('custom').value])].map(c=>c.codePointAt(0)).filter(code));}
 function altKeys(){const {keys,errors}=parseAlternates($('alts').value);requireValue(!errors.length,tr('Check these alternate lines')+' · '+errors.join(' | '));return keys;}
-function printKeys(){return chars().map(String).concat(altKeys());}
-function printCount(){let n=chars().length;try{n+=altKeys().length;}catch(e){}$('print').textContent=tr('Print on Figma')+' · '+n;}
+function wordKeys(){
+  const {list,map,errors}=parseLigatures($('ligs').value,p.ligatureMap);
+  requireValue(!errors.length,tr('Check these special word lines')+' · '+errors.join(' | '));
+  return {keys:list.map(w=>String(w.cp)),map};
+}
+function printKeys(){const w=wordKeys();p.ligatures=$('ligs').value;p.ligatureMap={...p.ligatureMap,...w.map};return chars().map(String).concat(altKeys(),w.keys);}
+function printCount(){let n=chars().length;try{n+=altKeys().length;}catch(e){}try{n+=wordKeys().keys.length;}catch(e){}$('print').textContent=tr('Print on Figma')+' · '+n;}
 $('alts').oninput=printCount;
 $('alts').onchange=()=>{p.alternates=$('alts').value;persist();};
+$('ligs').oninput=printCount;
+$('ligs').onchange=()=>{p.ligatures=$('ligs').value;try{p.ligatureMap={...p.ligatureMap,...wordKeys().map};}catch(e){}persist();};
 $('custom').oninput=printCount;
 for(const key of ['version','designer','website','copyright','license']){
   const l=elem('label',key[0].toUpperCase()+key.slice(1)),input=elem('input','');input.id=key;l.append(input);$('metadata').append(l);
@@ -108,10 +122,10 @@ function refresh(){
   for(const k of ['family','version','designer','website','copyright','license'])$(k).value=p[k];
   for(const k of ['weight','italic','ps'])$(k).value=s[k];$('ps').placeholder=psName(p,s);
   $('styleName').value=s.name;for(const k of ['asc','cap','xh',...Object.keys(metrics2)])$(k).value=s.metrics[k];$('desc').textContent=(p.language==='ar'?'عمق النوازل ':'Descender ')+(s.metrics.asc-1024)+(p.language==='ar'?' وحدة · ١٠٢٤ وحدة لكل em':' units · 1024 units per em');
-  $('grid').replaceChildren(...Object.keys(s.glyphs).map(k=>{const b=elem('button',String.fromCodePoint(cpOf(k)).trim()||'␣');if(isAltKey(k))b.append(elem('sup',altOf(k)));b.className=selected===k?'on':'';b.title=label(k);b.onclick=()=>{selected=k;refresh();};return b;}));
+  $('grid').replaceChildren(...Object.keys(s.glyphs).map(k=>{const b=elem('button',wordOf(cpOf(k))?.text||String.fromCodePoint(cpOf(k)).trim()||'␣');if(isAltKey(k))b.append(elem('sup',altOf(k)));b.className=selected===k?'on':'';b.title=label(k);b.onclick=()=>{selected=k;refresh();};return b;}));
   const g=selected!=null&&s.glyphs[selected];$('spacing').hidden=!g;
   if(g){anchorEditor(g);for(const k of ['left','right','width'])$(k).disabled=isMark(cpOf(selected));const sp=spacing(g);$('glyphTitle').textContent=label(selected);$('left').value=sp.left;$('right').value=sp.right;$('width').value=g.width;}
-  $('reprint').hidden=!Object.keys(s.glyphs).length;$('alts').value=p.alternates||'';printCount();if(active==='Preview')run(proof)();
+  $('reprint').hidden=!Object.keys(s.glyphs).length;$('alts').value=p.alternates||'';$('ligs').value=p.ligatures||'';printCount();if(active==='Preview')run(proof)();
 }
 function anchorEditor(g){
   const box=$('anchors');box.replaceChildren();
@@ -159,9 +173,9 @@ click('metrics',()=>{const m={asc:+$('asc').value,cap:+$('cap').value,xh:+$('xh'
   s.metrics=m;persist();refresh();note('Style metrics saved. Reprint frames for the new guides.');
 });
 function printGlyphs(keys){if(!ready||busy)return;requireValue(keys.length,'Choose a set or enter a character.');
-  busy=true;$('print').disabled=true;send('print',{project:p.id,style:s.id,family:p.family,styleName:s.name,metrics:s.metrics,entries:keys.map(k=>({cp:cpOf(k),alt:altOf(k),...(s.glyphs[k]||defaults(k))}))});
+  busy=true;$('print').disabled=true;send('print',{project:p.id,style:s.id,family:p.family,styleName:s.name,metrics:s.metrics,entries:keys.map(k=>({cp:cpOf(k),alt:altOf(k),word:wordOf(cpOf(k))?.text,...(s.glyphs[k]||defaults(k))}))});
 }
-click('print',()=>printGlyphs(printKeys()));
+click('print',()=>{const keys=printKeys();persist();printGlyphs(keys);});
 click('reprint',()=>printGlyphs(Object.keys(s.glyphs)));
 click('load',()=>{if(!ready||busy)return;clearReport();busy=true;$('load').disabled=true;send('load',{project:p.id,style:s.id});});
 function acceptRow(r){
@@ -226,7 +240,8 @@ async function proof(){
   const family='TypemaskProof'+token,face=new FontFace(family,compile(p,s,'otf'));await face.load();if(token!==proofToken)return;
   if(proofFont)document.fonts.delete(proofFont);document.fonts.add(face);proofFont=face;
   area.style.font='56px/1.35 '+family;area.style.fontKerning='normal';area.textContent=$('sample').value;
-  const tags=altTagsIn(s.glyphs);for(const t of [...proofFeatures])if(!tags.includes(t))proofFeatures.delete(t);
+  const words=[...ligatureByCp(p).values()].filter(w=>s.glyphs[w.cp]?.d);
+  const tags=altTagsIn(s.glyphs).concat(words.some(w=>w.tag==='dlig')?['dlig']:[]);for(const t of [...proofFeatures])if(!tags.includes(t))proofFeatures.delete(t);
   $('features').replaceChildren(...tags.map(t=>{const l=elem('label',''),box=elem('input','');box.type='checkbox';box.checked=proofFeatures.has(t);
     box.onchange=()=>{box.checked?proofFeatures.add(t):proofFeatures.delete(t);area.style.fontFeatureSettings=[...proofFeatures].map(f=>'"'+f+'" 1').join(',')||'normal';};l.append(box,t);return l;}));
   $('featureBox').hidden=!tags.length;
@@ -235,7 +250,9 @@ async function proof(){
   const sampleBases=new Set([...area.textContent].map(c=>c.codePointAt(0)));
   const forms=missingForms(s.glyphs).filter(cp=>sampleBases.has(info(cp).base)&&(!info(cp).alef||sampleBases.has(info(cp).alef)));
   for(const cp of forms)if(!missing.includes(String.fromCodePoint(cp)))missing.push(String.fromCodePoint(cp));
-  $('missing').textContent=missing.length?tr('Missing from this style')+' · '+missing.join(' '):tr('All sample glyphs are available.');
+  const lamAlef=forms.filter(cp=>cp>=0xfef5&&cp<=0xfefc);
+  $('missing').textContent=(missing.length?tr('Missing from this style')+' · '+missing.join(' '):tr('All sample glyphs are available.'))+
+    (lamAlef.length?' · '+tr('Lam-alef is not drawn yet, so لا shows as ل + ا. Draw it in the frames')+' '+lamAlef.map(cp=>'U+'+cp.toString(16).toUpperCase()).join(' '):'');
 }
 function direction(){for(const el of [$('proof'),$('sample')])el.dir=$('direction').value;}
 $('direction').onchange=()=>{p.proofDir=$('direction').value;persist();direction();};direction();

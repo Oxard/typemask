@@ -2,6 +2,7 @@ import {fontPairs} from './kerning';
 import {shapeTables} from './layout';
 import {isMark} from './arabic';
 import {isAltKey,parseKey} from './alts';
+import {ligatureList} from './ligs';
 import * as ot from 'opentype.js';
 import convert from 'fonteditor-core/lib/ttf/otf2ttfobject';
 import Writer from 'fonteditor-core/lib/ttf/ttfwriter';
@@ -81,7 +82,7 @@ function postNames(post,names){
   const head=post.slice(0,32);new DataView(head.buffer,head.byteOffset).setUint32(0,0x20000);
   return join(head,words([names.length,0,...names.slice(1).map((_,i)=>258+i)]),...strings);
 }
-function finish(buffer,pairs,s,version,indices,nameTables,alts,names){
+function finish(buffer,pairs,s,version,indices,nameTables,alts,names,specials=[]){
   const v=new DataView(buffer),all=new Uint8Array(buffer),tables=new Map();
   for(let i=0;i<v.getUint16(4);i++){
     const at=12+i*16,off=v.getUint32(at+8);
@@ -89,7 +90,7 @@ function finish(buffer,pairs,s,version,indices,nameTables,alts,names){
   }
   for(const [tag,data] of nameTables)tables.set(tag,data);
   if(names)tables.set('post',postNames(tables.get('post'),names));
-  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}));
+  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}),specials);
   for(const [name,bytes] of Object.entries(layout))if(bytes)tables.set(name,bytes);
   new DataView(tables.get('hhea').buffer).setInt16(8,s.metrics.gap);
   const os=new DataView(tables.get('OS/2').buffer);
@@ -183,5 +184,5 @@ export function compile(p,s,format){
     if(tag==='name'||tag==='ltag'){const off=v.getUint32(at+8);nameTables.set(tag,bytes.slice(off,off+v.getUint32(at+12)));}}
 
   if(format==='ttf'){const t=convert(buf,{});t.glyf.forEach((g,i)=>quadraticGlyph(g,glyphs[i].path));buf=new Writer({}).write(t);}
-  return finish(buf,altPairs(fontPairs(s.kern,indices),indices,alts),s,p.version,indices,nameTables,alts,format==='ttf'&&alts.length?glyphs.map(g=>g.name):null);
+  return finish(buf,altPairs(fontPairs(s.kern,indices),indices,alts),s,p.version,indices,nameTables,alts,format==='ttf'&&(alts.length||ligatureList(p).length)?glyphs.map(g=>g.name):null,ligatureList(p));
 }

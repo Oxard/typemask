@@ -30,7 +30,8 @@ export function installKerning({$,tr,click,run,send,note,persist,page,project,st
   let queue=[],queueAt=-1,liveTimer=0,liveToken=0,liveFace=null,boardFace=null,boardToken=0,open=new Set();
   const identity=()=>project().id+'/'+style().id;
   const report=text=>{$('kernReport').textContent=text;};
-  const drawn=cp=>!!style().glyphs[cp]?.d;
+  // Special words (Private Use, ﬀ–ﬆ, ﷲ) stay out of the letter browser.
+  const drawn=cp=>!!style().glyphs[cp]?.d&&!(cp>=0xe000&&cp<=0xf8ff)&&!(cp>=0xfb00&&cp<=0xfb06)&&cp!==0xfdf2;
   function buttons(busy){working=busy;$('loadKern').disabled=busy;$('printKern').disabled=busy;}
   function clearPending(){pending=null;$('applySheet').hidden=true;report('');}
   function currentKey(){try{const cps=resolvePair($('pair').value);return cps?cps.join(','):null;}catch(e){return null;}}

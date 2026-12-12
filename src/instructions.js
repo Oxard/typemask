@@ -13,5 +13,8 @@ export const lessons=[
   'حدّد إطارات الحروف واختر تحميل الرسومات. اضبط عرض كل حرف وهوامشه. جرّب AV وباب وببب ولَا وسطرًا مختلطًا. أعد تحميل الشكل المعدّل وحده وراجع النواقص قبل تصدير الخط.'],
  ['05  Alternates','٥  البدائل',
   'A frame named with a feature, such as a · ss01, is an alternate. Draw it on the same guides as its base glyph. It exports with the base and turns on with that feature in design apps.',
-  'الإطار الذي يحمل اسم خاصية مثل ي · نهائي · salt هو شكل بديل. ارسمه على أدلة الحرف الأصلي نفسها. يُصدَّر مع الحرف الأصلي ويظهر عند تفعيل تلك الخاصية في برامج التصميم.']
+  'الإطار الذي يحمل اسم خاصية مثل ي · نهائي · salt هو شكل بديل. ارسمه على أدلة الحرف الأصلي نفسها. يُصدَّر مع الحرف الأصلي ويظهر عند تفعيل تلك الخاصية في برامج التصميم.'],
+ ['06  Special words','٦  الكلمات الخاصة',
+  'A wider frame named with a word, such as الله, is a special word. Draw the whole word as one shape. When the letters are typed, the font swaps them for your drawing. Its dots and vowel marks still attach on top.',
+  'الإطار الأعرض الذي يحمل اسم كلمة مثل الله هو كلمة خاصة. ارسم الكلمة كاملة كشكل واحد. عند كتابة حروفها يستبدلها الخط برسمك، وتبقى الحركات تُثبَّت فوقها.']
 ];
