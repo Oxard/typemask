@@ -19,6 +19,16 @@ Extract the entire ZIP. In Figma desktop use **Plugins → Development → Impor
 
 اكتب في حقل **البدائل** سطرًا لكل بديل: المحرف، ثم الشكل العربي إن وُجد (منفصل، أولي، وسطي، نهائي)، ثم وسم الخاصية مثل `ي نهائي salt` أو `a ss01`. يُطبع لكل وسم إطار مستقل. ارسم البديل وحمّله كأي حرف، وجرّبه من **معاينة** بتفعيل الخاصية. يُصدَّر البديل مع حرفه الأصلي ويرث تباعده ومراسيه.
 
+## Kerning tab in 3.1
+
+- **Pair editor** — type a pair or pick one, then drag the slider (or use −5 / +5). The preview updates live with the draft value. **Apply** saves it, **Skip** keeps the saved value, and both move to the next pair.
+- **Arabic joining forms** — add ـ to target one form: `ـمد` is medial م before final د, `بـب` is initial ب before final ب, `ببـ` is initial ب before medial ب. Without ـ a pair covers every form of both letters, as before. A form pair overrides the general pair.
+- **Pair browser** — choose English letters, Arabic letters or numbers, and whether the letter comes first or second. Open a letter to see it with every drawn partner, rendered in your font. For Arabic, pick the letter's form; partners appear in the forms that can join it. Click a pair to edit it, then Apply or Skip through the rest. Filled chips are set; dashed chips inherit a general pair.
+
+### تبويب التباعد في 3.1
+
+اختر زوجًا واسحب المؤشر لترى التباعد مباشرة، ثم «تطبيق» أو «تخطّي» للانتقال إلى الزوج التالي. أضف ـ لاختيار شكل الاتصال: `ـمد` ميم وسطية مع دال نهائية. في «متصفح الأزواج» افتح أي حرف لترى أزواجه مع كل الحروف المرسومة.
+
 ## Kerning in V3
 
 1. Under **Print → Kerning sheet**, choose English, Arabic, or both. Set the number of extra blank rows and click **Print kerning sheet**. Presets include AV, To, Wa, رب, بب and Arabic-Indic numerals. Your saved custom pairs are included. Starter values are open for the designer to set.
