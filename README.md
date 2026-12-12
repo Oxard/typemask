@@ -1,10 +1,23 @@
-# Typemask 3.0.0
+# Typemask 3.1.0
 
 An offline Figma Design plugin for creating static, monochrome English and Modern Standard Arabic typefaces. Choose English or العربية in the header. Drag the lower-right corner to resize the window.
 
 ## Install or upgrade
 
 Extract the entire ZIP. In Figma desktop use **Plugins → Development → Import plugin from manifest…** and select the included manifest.json. If Figma already points to an earlier release, save a portable .tpmsk backup and keep its original plugin folder. Import the new manifest, or point your existing development installation to the new files. V3 opens V1 and V2 projects, retaining glyph identities, styles, anchors and existing kerning pairs. Newly saved projects use format version 3.
+
+## Alternates in 3.1
+
+1. Under **Print → Character sets**, type one line per alternate in **Alternates**: the character, an optional Arabic form (isolated, initial, medial, final), then one or more feature tags. Examples: `a ss01`, `g ss01 salt`, `0 zero`, `ي final salt`, `ك fina ss02`.
+2. Supported tags: ss01–ss20, salt, swsh, zero, onum, lnum, tnum, pnum, smcp, c2sc and cv01–cv99. Each tag prints its own frame, such as **a · ss01  U+0061**.
+3. Draw the alternate on the same guides and load it like any glyph. In **Glyphs** it shows with a small tag; set its width, bearings and anchors there.
+4. **Preview** shows a checkbox for each feature in the style, so you can proof alternates before exporting.
+5. Exported fonts contain the features plus `aalt` (all alternates) for glyph panels. An alternate is exported only when its base glyph is drawn. It inherits its base glyph's kerning, joins and mark anchors.
+6. Projects with alternates save as format version 4. Typemask 3.0 cannot open them; keep a 3.0 backup if you need to go back.
+
+### البدائل في الإصدار 3.1
+
+اكتب في حقل **البدائل** سطرًا لكل بديل: المحرف، ثم الشكل العربي إن وُجد (منفصل، أولي، وسطي، نهائي)، ثم وسم الخاصية مثل `ي نهائي salt` أو `a ss01`. يُطبع لكل وسم إطار مستقل. ارسم البديل وحمّله كأي حرف، وجرّبه من **معاينة** بتفعيل الخاصية. يُصدَّر البديل مع حرفه الأصلي ويرث تباعده ومراسيه.
 
 ## Kerning in V3
 

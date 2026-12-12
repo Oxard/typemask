@@ -37,6 +37,7 @@ export function anchorNames(cp){
 }
 export function missingForms(glyphs){
   const wanted=new Set();for(const k of Object.keys(glyphs)){
+    if(!/^\d+$/.test(k))continue;
     const {base,alef}=info(+k);if(!isLetter(+k))continue;
     for(const cp of expand([base,...(alef?[alef]:[])]))if(!glyphs[cp]?.d)wanted.add(cp);
   }

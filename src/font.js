@@ -1,6 +1,7 @@
 import {fontPairs} from './kerning';
 import {shapeTables} from './layout';
 import {isMark} from './arabic';
+import {isAltKey,parseKey} from './alts';
 import * as ot from 'opentype.js';
 import convert from 'fonteditor-core/lib/ttf/otf2ttfobject';
 import Writer from 'fonteditor-core/lib/ttf/ttfwriter';
@@ -74,14 +75,21 @@ function checksum(buffer){
   for(let i=0;i<buffer.length;i+=4){let n=0;for(let k=0;k<4;k++)n=n*256+(i+k<buffer.length?view.getUint8(i+k):0);sum=(sum+n)>>>0;}
   return sum;
 }
-function finish(buffer,pairs,s,version,indices,nameTables){
+// post format 2 keeps readable names (u61.ss01) for unencoded alternates in TrueType glyph panels.
+function postNames(post,names){
+  const strings=names.slice(1).map(n=>Uint8Array.from([n.length,...[...n].map(c=>c.charCodeAt(0))]));
+  const head=post.slice(0,32);new DataView(head.buffer,head.byteOffset).setUint32(0,0x20000);
+  return join(head,words([names.length,0,...names.slice(1).map((_,i)=>258+i)]),...strings);
+}
+function finish(buffer,pairs,s,version,indices,nameTables,alts,names){
   const v=new DataView(buffer),all=new Uint8Array(buffer),tables=new Map();
   for(let i=0;i<v.getUint16(4);i++){
     const at=12+i*16,off=v.getUint32(at+8);
     tables.set(String.fromCharCode(...all.slice(at,at+4)),all.slice(off,off+v.getUint32(at+12)));
   }
   for(const [tag,data] of nameTables)tables.set(tag,data);
-  const layout=shapeTables(indices,s,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}));
+  if(names)tables.set('post',postNames(tables.get('post'),names));
+  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}));
   for(const [name,bytes] of Object.entries(layout))if(bytes)tables.set(name,bytes);
   new DataView(tables.get('hhea').buffer).setInt16(8,s.metrics.gap);
   const os=new DataView(tables.get('OS/2').buffer);
@@ -126,15 +134,35 @@ function quadraticGlyph(target,path){
   target.contours=contours;
   if(contours.length)Object.assign(target,{xMin:xmin,xMax:xmax,yMin:ymin,yMax:ymax,leftSideBearing:xmin});
 }
+// Alternates inherit their base glyph's kerning unless a pair already names them.
+function altPairs(pairs,indices,alts){
+  if(!alts.length)return pairs;
+  const more=new Map();
+  for(const a of alts){const base=indices.get(a.cp);if(!more.has(base))more.set(base,[]);more.get(base).push(a.gid);}
+  const records=new Map(pairs.map(r=>[r.first+','+r.second,r]));
+  for(const r of pairs)for(const first of [r.first,...(more.get(r.first)||[])])for(const second of [r.second,...(more.get(r.second)||[])]){
+    const k=first+','+second;if(!records.has(k))records.set(k,{...r,first,second});
+  }
+  return [...records.values()].sort((a,b)=>a.first-b.first||a.second-b.second);
+}
 export function compile(p,s,format){
   const m=s.metrics, glyphs=[new ot.Glyph({name:'.notdef',advanceWidth:544,path:glyphPath('M96 180H540V800H96Z M144 230V750H492V230Z',0,m.asc,format==='otf')})];
-  const entries={32:{width:320,shift:0,d:''},...s.glyphs};
+  const entries={32:{width:320,shift:0,d:''}};
+  for(const [k,g] of Object.entries(s.glyphs))if(!isAltKey(k))entries[k]=g;
   const indices=new Map();
   for(const cp of Object.keys(entries).map(Number).sort((a,b)=>a-b)){
     const g=entries[cp];if(!g.d && !/^\s$/u.test(String.fromCodePoint(cp)))continue;
     const path=g.d?glyphPath(g.d,g.shift,m.asc,format==='otf'):new ot.Path();
     indices.set(cp,glyphs.length);
     glyphs.push(new ot.Glyph({name:cp===32?'space':'u'+cp.toString(16).toUpperCase(),unicode:cp,advanceWidth:isMark(cp)?0:g.width,path}));
+  }
+  // Unencoded alternates follow the encoded glyphs. An alternate exports only with its drawn base glyph.
+  const alts=[];
+  for(const k of Object.keys(s.glyphs).filter(isAltKey).sort()){
+    const {cp,alt}=parseKey(k),g=s.glyphs[k];
+    if(!g.d||!indices.has(cp))continue;
+    alts.push({key:k,cp,alt,gid:glyphs.length});
+    glyphs.push(new ot.Glyph({name:'u'+cp.toString(16).toUpperCase()+'.'+alt,advanceWidth:isMark(cp)?0:g.width,path:glyphPath(g.d,g.shift,m.asc,format==='otf')}));
   }
   if(!Object.values(s.glyphs).some(g=>g.d))throw Error('Load at least one drawn glyph before exporting.');
   for(const glyph of glyphs)glyph.leftSideBearing=Math.round(glyph.getBoundingBox().x1);
@@ -155,5 +183,5 @@ export function compile(p,s,format){
     if(tag==='name'||tag==='ltag'){const off=v.getUint32(at+8);nameTables.set(tag,bytes.slice(off,off+v.getUint32(at+12)));}}
 
   if(format==='ttf'){const t=convert(buf,{});t.glyf.forEach((g,i)=>quadraticGlyph(g,glyphs[i].path));buf=new Writer({}).write(t);}
-  return finish(buf,fontPairs(s.kern,indices),s,p.version,indices,nameTables);
+  return finish(buf,altPairs(fontPairs(s.kern,indices),indices,alts),s,p.version,indices,nameTables,alts,format==='ttf'&&alts.length?glyphs.map(g=>g.name):null);
 }

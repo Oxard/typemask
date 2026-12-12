@@ -16,6 +16,8 @@ const list=(head,children)=>linked(head,children.map(x=>[W(),x]));
 const cov=ids=>W(1,ids.length,...ids);
 const anc=point=>point?W(1,...point):null;
 const langs=indices=>W(0,65535,indices.length,...indices);
+// Contextual shaping stays in the Arabic script; kerning and alternates apply to every script.
+const arabicOnly=new Set(['init','medi','fina','rlig','curs','mark','mkmk']);
 function layout(features){
   const lookups=[],entries=[];
   for(const [name,items] of Object.entries(features).sort(([a],[b])=>a<b?-1:1)){
@@ -26,7 +28,7 @@ function layout(features){
   if(!entries.length)return null;
   const scripts=[];
   for(const script of ['DFLT','arab','latn']){
-    const indices=entries.flatMap(([name],i)=>name==='kern'||script==='arab'?[i]:[]);
+    const indices=entries.flatMap(([name],i)=>!arabicOnly.has(name)||script==='arab'?[i]:[]);
     if(indices.length)scripts.push([T(script),cat(W(4,0),langs(indices))]);
   }
   return list(W(1,0),[linked(W(scripts.length),scripts),linked(W(entries.length),entries.map(([n,b])=>[T(n),b])),list(W(lookups.length),lookups)]);
@@ -40,6 +42,11 @@ function ligSub(rows){
   const off=6+2*keys.length+sets.reduce((n,b)=>n+b.length,0);
   return cat(list(W(1,off,keys.length),sets),cov(keys));
 }
+function altSub(groups){
+  const keys=[...groups.keys()].sort((a,b)=>a-b),sets=keys.map(k=>W(groups.get(k).length,...groups.get(k)));
+  const off=6+2*keys.length+sets.reduce((n,b)=>n+b.length,0);
+  return cat(list(W(1,off,keys.length),sets),cov(keys));
+}
 function markSub(markRows,baseRows,type){
   const ma=linked(W(markRows.length),markRows.map(r=>[W(0),anc(r.point)]));
   const ba=type===5?list(W(baseRows.length),baseRows.map(r=>list(W(2),r.points.map(anc)))):list(W(baseRows.length),baseRows.map(r=>anc(r.points[0])));
@@ -50,11 +57,13 @@ function cursive(rows){
   const coverage=cov(rows.map(r=>r.gid)),data=list(W(1,0,rows.length),rows.flatMap(r=>[anc(r.entry),anc(r.exit)]));
   new DataView(data.buffer).setUint16(2,data.length);return cat(data,coverage);
 }
-export function shapeTables(index,s,pair){
+export function shapeTables(index,s,alts,pair){
   const gsub={init:[],medi:[],fina:[],rlig:[]},gpos={kern:pair.map(sub=>[2,8,sub]),mark:[],mkmk:[],curs:[]};
-  const all=[...index].map(([cp,gid])=>({cp,gid,a:anchors(cp,s.glyphs[cp]||{width:320},s.metrics)}));
+  const encoded=[...index].map(([cp,gid])=>({cp,gid,a:anchors(cp,s.glyphs[cp]||{width:320},s.metrics)}));
+  // Alternates take their base's anchors, joins and mark classes. Their gids follow the encoded glyphs.
+  const all=encoded.concat(alts.map(x=>({cp:x.cp,gid:x.gid,a:anchors(x.cp,s.glyphs[x.key],s.metrics)})));
   for(const [feature,form] of [['init','initial'],['medi','medial'],['fina','final']]){
-    const rows=all.filter(r=>index.has(formOf(r.cp,form))).map(r=>[r.gid,index.get(formOf(r.cp,form))]);
+    const rows=encoded.filter(r=>index.has(formOf(r.cp,form))).map(r=>[r.gid,index.get(formOf(r.cp,form))]);
     if(rows.length)gsub[feature].push([1,0,sub1(rows)]);
   }
   const ligs=[];
@@ -63,6 +72,14 @@ export function shapeTables(index,s,pair){
     if(ids.every(id=>id!==undefined))ligs.push(ids);
   }
   if(ligs.length)gsub.rlig.push([4,8,ligSub(ligs)]);
+  const byTag=new Map(),choices=new Map();
+  for(const x of alts){
+    const base=index.get(x.cp);
+    if(!byTag.has(x.alt))byTag.set(x.alt,[]);byTag.get(x.alt).push([base,x.gid]);
+    if(!choices.has(base))choices.set(base,[]);choices.get(base).push(x.gid);
+  }
+  for(const [tag,rows] of byTag)gsub[tag]=[[1,0,sub1(rows.sort((a,b)=>a[0]-b[0]))]];
+  if(choices.size)gsub.aalt=[[3,0,altSub(choices)]];
   const bases=all.filter(r=>isLetter(r.cp)&&!ligatures.includes(r.cp)),lig=all.filter(r=>ligatures.includes(r.cp));
   const curs=all.filter(r=>anchorNames(r.cp).some(k=>k==='entry'||k==='exit')).map(r=>{
     const names=anchorNames(r.cp);return {gid:r.gid,entry:names.includes('entry')&&r.a.entry,exit:names.includes('exit')&&r.a.exit};});

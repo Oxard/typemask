@@ -1,6 +1,6 @@
 {
   "name": "typemask",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Local Figma typeface editor and font exporter",
   "scripts": {
     "build": "node build.mjs"

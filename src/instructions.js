@@ -10,5 +10,8 @@ export const lessons=[
   'ارسم كل حركة بمفردها حول مرساة التثبيت وبعرض تقدّم صفري. اضبط المراسي العليا والسفلى للحروف ومراسي التراكب للحركات. ارسم الشكلين المنفصل والنهائي لكل من لا، لأ، لإ، لآ.'],
  ['04  Load, space and proof','٤  التحميل والتباعد والمعاينة',
   'Select glyph frames and choose Load Prints. Set width and bearings per glyph. Try AV, باب, ببب, لَا and a mixed line. Reload a single changed form. Check missing forms before TTF or OTF export.',
-  'حدّد إطارات الحروف واختر تحميل الرسومات. اضبط عرض كل حرف وهوامشه. جرّب AV وباب وببب ولَا وسطرًا مختلطًا. أعد تحميل الشكل المعدّل وحده وراجع النواقص قبل تصدير الخط.']
+  'حدّد إطارات الحروف واختر تحميل الرسومات. اضبط عرض كل حرف وهوامشه. جرّب AV وباب وببب ولَا وسطرًا مختلطًا. أعد تحميل الشكل المعدّل وحده وراجع النواقص قبل تصدير الخط.'],
+ ['05  Alternates','٥  البدائل',
+  'A frame named with a feature, such as a · ss01, is an alternate. Draw it on the same guides as its base glyph. It exports with the base and turns on with that feature in design apps.',
+  'الإطار الذي يحمل اسم خاصية مثل ي · نهائي · salt هو شكل بديل. ارسمه على أدلة الحرف الأصلي نفسها. يُصدَّر مع الحرف الأصلي ويظهر عند تفعيل تلك الخاصية في برامج التصميم.']
 ];

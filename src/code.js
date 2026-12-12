@@ -74,10 +74,10 @@ async function print(m){
     sheet.resize(sheet.width,gridY+Math.ceil(m.entries.length/cols)*1160);
     for(let i=0;i<m.entries.length;i++){
       if(i&&i%16===0)await new Promise(resolve=>setTimeout(resolve,0));
-      const {cp,width,shift,d,anchors:custom}=m.entries[i];
-      const ch=String.fromCodePoint(cp), name=(isLetter(cp)?ch+' · '+info(cp).form+' / '+({isolated:'منفصل',final:'نهائي',initial:'أولي',medial:'وسطي'})[info(cp).form]:isMark(cp)?'◌'+ch+' · Mark / حركة':ch.trim()||'Space')+'  U+'+cp.toString(16).toUpperCase().padStart(4,'0');
+      const {cp,alt,width,shift,d,anchors:custom}=m.entries[i];
+      const ch=String.fromCodePoint(cp), name=(isLetter(cp)?ch+' · '+info(cp).form+' / '+({isolated:'منفصل',final:'نهائي',initial:'أولي',medial:'وسطي'})[info(cp).form]:isMark(cp)?'◌'+ch+' · Mark / حركة':ch.trim()||'Space')+(alt?' · '+alt:'')+'  U+'+cp.toString(16).toUpperCase().padStart(4,'0');
       const f=frame(sheet,name,1024,1024,(i%cols)*1120,gridY+Math.floor(i/cols)*1160);
-      f.fills=paint(1,1,1);f.setPluginData(key,JSON.stringify({project:m.project,style:m.style,cp}));
+      f.fills=paint(1,1,1);f.setPluginData(key,JSON.stringify(alt?{project:m.project,style:m.style,cp,alt}:{project:m.project,style:m.style,cp}));
       const guides=frame(f,'Guides',1024,1024);guides.setPluginData(role,'guides');
       const base=m.metrics.asc;
       for(const [title,y,heavy] of [['Ascender',0,false],['Cap height',base-m.metrics.cap,/[A-Z0-9]/.test(ch)],['x-height',base-m.metrics.xh,/[a-z]/.test(ch)],['Baseline',base,true],['Descender',1023,false]]){
