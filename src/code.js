@@ -132,11 +132,30 @@ function extract(f){
   return parts;
 }
 let saveQueue=Promise.resolve();
+// File bridge for Claude (see bridge.js): snapshot out, suggestions in, through shared plugin data.
+const NS='typemask';let lastSuggestion='',uiReady=false;
+function writeSnapshot(json,readme){
+  const size=90000,parts=Math.ceil(json.length/size),old=+figma.root.getSharedPluginData(NS,'snapshot.parts')||0;
+  for(let i=0;i<parts;i++)figma.root.setSharedPluginData(NS,'snapshot.'+i,json.slice(i*size,(i+1)*size));
+  for(let i=parts;i<old;i++)figma.root.setSharedPluginData(NS,'snapshot.'+i,'');
+  figma.root.setSharedPluginData(NS,'snapshot.parts',String(parts));figma.root.setSharedPluginData(NS,'readme',readme);
+}
+function checkSuggestions(){
+  if(!uiReady)return;
+  const raw=figma.root.getSharedPluginData(NS,'suggestions');
+  if(raw&&raw!==lastSuggestion){lastSuggestion=raw;post({type:'suggestions',raw});}
+}
+setInterval(checkSuggestions,2500);
 figma.ui.onmessage=async m=>{
   try{
     if(m.type==='resize')figma.ui.resize(Math.min(1024,Math.max(320,Math.round(m.w))),Math.min(1024,Math.max(440,Math.round(m.h))));
     if(m.type==='selection')selection();
-    if(m.type==='ready'){post({type:'init',project:await figma.clientStorage.getAsync(storeKey)});selection();}
+    if(m.type==='ready'){post({type:'init',project:await figma.clientStorage.getAsync(storeKey)});selection();uiReady=true;setTimeout(checkSuggestions,300);}
+    if(m.type==='bridge')writeSnapshot(m.json,m.readme);
+    if(m.type==='suggestionsDone'){
+      figma.root.setSharedPluginData(NS,'suggestions','');lastSuggestion='';
+      figma.root.setSharedPluginData(NS,'suggestions.result',JSON.stringify({...m.result,at:new Date().toISOString()}));
+    }
     if(m.type==='save'){
       saveQueue=saveQueue.catch(()=>{}).then(async()=>{
         const previous=await figma.clientStorage.getAsync(storeKey);

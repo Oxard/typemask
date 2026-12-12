@@ -29,6 +29,21 @@ Extract the entire ZIP. In Figma desktop use **Plugins → Development → Impor
 
 اختر زوجًا واسحب المؤشر لترى التباعد مباشرة، ثم «تطبيق» أو «تخطّي» للانتقال إلى الزوج التالي. أضف ـ لاختيار شكل الاتصال: `ـمد` ميم وسطية مع دال نهائية. في «متصفح الأزواج» افتح أي حرف لترى أزواجه مع كل الحروف المرسومة.
 
+## Working with Claude (file bridge)
+
+TypeMask 3.1 mirrors a readable copy of the project into the Figma file: glyph widths, bearings, anchors, metrics and kerning (no outlines). It sits in the file's shared plugin data under the namespace `typemask`, so Claude can read it through the Figma connector.
+
+1. Open the font's Figma file and run TypeMask 3.1 once, so the snapshot is written. It refreshes about a second after each change.
+2. Ask Claude in a chat with the Figma connector, for example: "Read TypeMask in <file link> and suggest kerning for the Arabic medial forms." Claude can also look at the glyph frames themselves.
+3. Claude writes a `suggestions` record into the same file. With the plugin open, it appears within a few seconds at the top of the **Kerning** tab: a note, every change with its old and new value, and anything it rejected.
+4. **Apply all** applies it, **Dismiss** throws it away, and **Undo** restores the style as it was. Nothing changes before you press Apply.
+
+Record format: see `README` in `src/bridge.js` (also written into the file as the `readme` key).
+
+### العمل مع Claude
+
+يكتب TypeMask 3.1 نسخة مقروءة من المشروع داخل ملف فيغما (العرض والهوامش والمراسي والتباعد). يقرؤها Claude عبر موصل فيغما ويكتب اقتراحاته في الملف نفسه، فتظهر أعلى تبويب **التباعد** لتراجعها ثم تختار **تطبيق الكل** أو **تجاهل**، ويمكنك **التراجع** بعد التطبيق.
+
 ## Kerning in V3
 
 1. Under **Print → Kerning sheet**, choose English, Arabic, or both. Set the number of extra blank rows and click **Print kerning sheet**. Presets include AV, To, Wa, رب, بب and Arabic-Indic numerals. Your saved custom pairs are included. Starter values are open for the designer to set.

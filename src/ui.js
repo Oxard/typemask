@@ -3,6 +3,7 @@ import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,
 import {tr,locale} from './locale';
 import {outline,bounds,spacing,compile,psName} from './font';
 import {zipSync} from 'fflate';
+import {snapshot,review,applyChanges,README} from './bridge';
 import {glyphKey,parseKey,cpOf,altOf,isAltKey,altTagsIn,parseAlternates} from './alts';
 import svgpath from 'svgpath';
 const $=id=>document.getElementById(id);
@@ -43,8 +44,11 @@ function validate(x){
   }
   return x;
 }
+let bridgeTimer=0;
 function persist(){
   p.revision=(p.revision||0)+1;p.activeStyle=s.id;send('save',{project:p});
+  // Mirror a readable snapshot into the Figma file for Claude, a moment after edits settle.
+  clearTimeout(bridgeTimer);bridgeTimer=setTimeout(run(()=>send('bridge',{json:snapshot(p,s),readme:README})),800);
 }
 function run(fn){return async (...args)=>{try{await fn(...args);}catch(e){note(e.message||String(e));}};}
 const click=(name,fn)=>$(name).onclick=run(fn);
@@ -195,6 +199,27 @@ click('createStyle',()=>{const name=$('newStyle').value.trim();requireValue(vali
   s=freshStyle(name);p.styles.push(s);selected=null;clearReport();$('newStyleBox').hidden=true;$('newStyle').value='';persist();refresh();
 });
 const kerning=installKerning({$,tr,click,run,send,note,persist,page,project:()=>p,style:()=>s,ready:()=>ready});
+let suggestion=null,undo=null;
+function showSuggestion(){
+  const box=$('claudeBox');box.hidden=!suggestion&&!undo;$('claudeApply').hidden=$('claudeDismiss').hidden=!suggestion;$('claudeUndo').hidden=!undo;
+  if(!suggestion){$('claudeNote').textContent=undo?tr('Suggestions applied.'):'';$('claudeList').textContent='';return;}
+  const r=suggestion.review;
+  $('claudeNote').textContent=r?(r.note||'')+' · '+r.style.name+' · '+r.changes.length+' '+tr('changes'):suggestion.error;
+  $('claudeList').textContent=r?r.changes.map(c=>c.text).concat(r.errors.map(e=>'✕ '+e)).join('\n'):'';
+  $('claudeApply').hidden=!r||!r.changes.length;
+}
+function receiveSuggestion(raw){
+  try{suggestion={raw,review:review(raw,p,s)};}catch(e){suggestion={raw,error:e.message};}
+  undo=null;showSuggestion();note(tr('Claude sent suggestions. Review them in Kerning.'));
+}
+click('claudeApply',()=>{
+  const r=suggestion?.review;if(!r)return;const i=p.styles.indexOf(r.style),backup=JSON.stringify(r.style);
+  try{applyChanges(r.style,r.changes);}catch(e){p.styles[i]=JSON.parse(backup);if(s.id===p.styles[i].id)s=p.styles[i];throw e;}
+  undo={index:i,json:backup};send('suggestionsDone',{result:{id:r.id,status:'applied',applied:r.changes.length,errors:r.errors}});
+  suggestion=null;persist();refresh();showSuggestion();note(tr('Applied pairs')+' · '+r.changes.length);
+});
+click('claudeDismiss',()=>{send('suggestionsDone',{result:{id:suggestion?.review?.id||'',status:'dismissed'}});suggestion=null;showSuggestion();});
+click('claudeUndo',()=>{if(!undo)return;const restored=JSON.parse(undo.json);if(s.id===restored.id)s=restored;p.styles[undo.index]=restored;undo=null;persist();refresh();showSuggestion();});
 async function proof(){
   const token=++proofToken;const area=$('proof');area.textContent='';$('missing').textContent='';
   if(!Object.values(s.glyphs).some(g=>g.d)){area.textContent=tr('Load a drawn glyph to preview it here.');area.style.font='inherit';return;}
@@ -238,7 +263,8 @@ $('file').onchange=run(async()=>{const file=$('file').files[0];$('file').value='
   p=next;s=p.styles.find(t=>t.id===p.activeStyle)||p.styles[0];selected=null;clearReport();persist();refresh();note(tr('Opened')+' '+p.family+'.');});
 onmessage=run(e=>{
   const m=e.data.pluginMessage;if(!m)return;kerning.message(m);
-  if(m.type==='init'){if(m.project){p=validate(m.project);s=p.styles.find(t=>t.id===p.activeStyle)||p.styles[0];}ready=true;if(!m.project)persist();refresh();}
+  if(m.type==='suggestions'&&ready)receiveSuggestion(m.raw);
+  if(m.type==='init'){if(m.project){p=validate(m.project);s=p.styles.find(t=>t.id===p.activeStyle)||p.styles[0];}ready=true;if(!m.project)persist();else send('bridge',{json:snapshot(p,s),readme:README});refresh();}
   if(m.type==='restored'){p=validate(m.project);s=p.styles.find(t=>t.id===p.activeStyle)||p.styles[0];selected=null;clearReport();persist();refresh();note('Previous autosave restored.');}
   if(m.type==='selection')$('sel').textContent=(m.names.join(', ')||tr('No selection'))+' · '+m.count+' '+tr('glyph frames');
   if(['loaded','error','notice'].includes(m.type)){busy=false;$('print').disabled=false;$('load').disabled=false;}
