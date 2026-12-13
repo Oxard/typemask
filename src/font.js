@@ -9,6 +9,8 @@ import Writer from 'fonteditor-core/lib/ttf/ttfwriter';
 import cubic2quad from 'cubic2quad';
 import svgpath from 'svgpath';
 import paper from 'paper/dist/paper-core';
+import {makeStyle} from './style';
+import {gvar,fvar,STAT,varStore,addNames,masterPoints,INSTANCES} from './variable';
 paper.setup(new paper.Size(1024,1024));
 export const origin=64;
 export function outline(parts){
@@ -82,7 +84,26 @@ function postNames(post,names){
   const head=post.slice(0,32);new DataView(head.buffer,head.byteOffset).setUint32(0,0x20000);
   return join(head,words([names.length,0,...names.slice(1).map((_,i)=>258+i)]),...strings);
 }
-function finish(buffer,pairs,s,version,indices,nameTables,alts,names,specials=[]){
+// Master styles (anchors, widths) and per-glyph point deltas for the weight axis.
+function variations(p,s,t,glyphs,indices,alts,{light=-14,bold=22,ratio=.6}){
+  const masters=[light,bold].map(delta=>makeStyle(p,s,{delta,ratio,outlines:false,id:'m',name:'m',weight:400,italic:false}).style);
+  const m={...s.metrics},keys=new Map();
+  for(const [cp,gid] of indices)keys.set(gid,String(cp));for(const a of alts)keys.set(a.gid,a.key);
+  const perGlyph=t.glyf.map((g,gid)=>{
+    const key=keys.get(gid),src=key&&s.glyphs[key];
+    if(!src||!src.d||!g.contours||!g.contours.length)return null;
+    const cp=+key.split('.')[0],mark=isMark(cp),flat=g.contours.flat(),width=mark?0:src.width;
+    return [light,bold].map((delta,i)=>{
+      const pts=masterPoints(g.contours,{delta,ratio,metrics:m,mark}).flat(),w=mark?0:masters[i].glyphs[key].width;
+      const dx=pts.map((q,j)=>Math.round(q.x)-flat[j].x).concat([0,w-width,0,0]),dy=pts.map((q,j)=>Math.round(q.y)-flat[j].y).concat([0,0,0,0]);
+      return dx.some(Boolean)||dy.some(Boolean)?[dx,dy]:null;
+    });
+  });
+  const base=256,names={},ids={axis:base};names[base]='Weight';
+  INSTANCES.forEach(([n],i)=>{ids[n]=base+1+i;names[base+1+i]=n;});
+  return {masters,store:varStore(),gvar:gvar(perGlyph),fvar:fvar(ids),STAT:STAT(ids),names};
+}
+function finish(buffer,pairs,s,version,indices,nameTables,alts,names,specials=[],vary=null){
   const v=new DataView(buffer),all=new Uint8Array(buffer),tables=new Map();
   for(let i=0;i<v.getUint16(4);i++){
     const at=12+i*16,off=v.getUint32(at+8);
@@ -90,7 +111,8 @@ function finish(buffer,pairs,s,version,indices,nameTables,alts,names,specials=[]
   }
   for(const [tag,data] of nameTables)tables.set(tag,data);
   if(names)tables.set('post',postNames(tables.get('post'),names));
-  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}),specials);
+  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}),specials,vary);
+  if(vary)for(const k of ['gvar','fvar','STAT'])tables.set(k,vary[k]);
   for(const [name,bytes] of Object.entries(layout))if(bytes)tables.set(name,bytes);
   new DataView(tables.get('hhea').buffer).setInt16(8,s.metrics.gap);
   if(s.italic&&s.italicAngle){const h=new DataView(tables.get('hhea').buffer);h.setInt16(18,1000);h.setInt16(20,Math.round(1000*Math.tan(s.italicAngle*Math.PI/180)));}
@@ -147,7 +169,9 @@ function altPairs(pairs,indices,alts){
   }
   return [...records.values()].sort((a,b)=>a.first-b.first||a.second-b.second);
 }
-export function compile(p,s,format){
+// opts.variable = {light, bold, ratio}: a TrueType variable font with a weight axis (300–700).
+export function compile(p,s,format,opts={}){
+  const variable=format==='ttf'&&opts.variable?opts.variable:null;
   const m=s.metrics, glyphs=[new ot.Glyph({name:'.notdef',advanceWidth:544,path:glyphPath('M96 180H540V800H96Z M144 230V750H492V230Z',0,m.asc,format==='otf')})];
   const entries={32:{width:320,shift:0,d:''}};
   for(const [k,g] of Object.entries(s.glyphs))if(!isAltKey(k))entries[k]=g;
@@ -197,6 +221,10 @@ export function compile(p,s,format){
   for(let i=0;i<v.getUint16(4);i++){const at=12+i*16,tag=String.fromCharCode(...bytes.slice(at,at+4));
     if(tag==='name'||tag==='ltag'){const off=v.getUint32(at+8);nameTables.set(tag,bytes.slice(off,off+v.getUint32(at+12)));}}
 
-  if(format==='ttf'){const t=convert(buf,{});t.glyf.forEach((g,i)=>quadraticGlyph(g,glyphs[i].path));buf=new Writer({}).write(t);}
-  return finish(buf,altPairs(fontPairs(s.kern,indices),indices,alts),s,p.version,indices,nameTables,alts,format==='ttf'&&(alts.length||ligatureList(p).length)?glyphs.map(g=>g.name):null,ligatureList(p));
+  let vary=null;
+  if(format==='ttf'){const t=convert(buf,{});t.glyf.forEach((g,i)=>quadraticGlyph(g,glyphs[i].path));
+    if(variable)vary=variations(p,s,t,glyphs,indices,alts,variable);
+    buf=new Writer({}).write(t);}
+  if(vary)nameTables.set('name',addNames(nameTables.get('name'),vary.names));
+  return finish(buf,altPairs(fontPairs(s.kern,indices),indices,alts),s,p.version,indices,nameTables,alts,format==='ttf'&&(alts.length||ligatureList(p).length)?glyphs.map(g=>g.name):null,ligatureList(p),vary);
 }

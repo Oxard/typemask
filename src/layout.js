@@ -15,7 +15,13 @@ function linked(head,records){
 }
 const list=(head,children)=>linked(head,children.map(x=>[W(),x]));
 const cov=ids=>W(1,ids.length,...ids);
-const anc=point=>point?W(1,...point):null;
+// A point may carry variation indices {x,y} into GDEF's item variation store (anchor format 3).
+const anc=point=>{
+  if(!point)return null;const v=point.v;
+  if(!v||v.x==null&&v.y==null)return W(1,point[0],point[1]);
+  const dev=i=>W(0,i,0x8000);let off=10;const xo=v.x!=null?off:0;if(v.x!=null)off+=6;const yo=v.y!=null?off:0;
+  return cat(W(3,point[0],point[1],xo,yo),...(v.x!=null?[dev(v.x)]:[]),...(v.y!=null?[dev(v.y)]:[]));
+};
 const langs=indices=>W(0,65535,indices.length,...indices);
 // Contextual shaping stays in the Arabic script; kerning and alternates apply to every script.
 const arabicOnly=new Set(['init','medi','fina','rlig','curs','mark','mkmk']);
@@ -66,11 +72,17 @@ function cursive(rows){
   const coverage=cov(rows.map(r=>r.gid)),data=list(W(1,0,rows.length),rows.flatMap(r=>[anc(r.entry),anc(r.exit)]));
   new DataView(data.buffer).setUint16(2,data.length);return cat(data,coverage);
 }
-export function shapeTables(index,s,alts,pair,words=[]){
+export function shapeTables(index,s,alts,pair,words=[],vary=null){
   const gsub={init:[],medi:[],fina:[],rlig:[]},gpos={kern:pair.map(sub=>[2,8,sub]),mark:[],mkmk:[],curs:[]};
-  const encoded=[...index].map(([cp,gid])=>({cp,gid,a:anchors(cp,s.glyphs[cp]||{width:320},s.metrics)}));
+  // With vary ({masters:[light,bold],store}) every anchor gets deltas toward each master style.
+  const varied=(cp,key,a)=>{
+    if(!vary)return a;const ms=vary.masters.map(t=>anchors(cp,t.glyphs[key]||{width:320},t.metrics)),out={};
+    for(const [n,pt] of Object.entries(a)){const q=[...pt],d=i=>ms.map(x=>Math.round(x[n][i]-pt[i]));q.v={x:vary.store.index(...d(0)),y:vary.store.index(...d(1))};out[n]=q;}
+    return out;
+  };
+  const encoded=[...index].map(([cp,gid])=>({cp,gid,a:varied(cp,String(cp),anchors(cp,s.glyphs[cp]||{width:320},s.metrics))}));
   // Alternates take their base's anchors, joins and mark classes. Their gids follow the encoded glyphs.
-  const all=encoded.concat(alts.map(x=>({cp:x.cp,gid:x.gid,a:anchors(x.cp,s.glyphs[x.key],s.metrics)})));
+  const all=encoded.concat(alts.map(x=>({cp:x.cp,gid:x.gid,a:varied(x.cp,x.key,anchors(x.cp,s.glyphs[x.key],s.metrics))})));
   for(const [feature,form] of [['init','initial'],['medi','medial'],['fina','final']]){
     const rows=encoded.filter(r=>index.has(formOf(r.cp,form))).map(r=>[r.gid,index.get(formOf(r.cp,form))]);
     if(rows.length)gsub[feature].push([1,0,sub1(rows)]);
@@ -108,5 +120,11 @@ export function shapeTables(index,s,alts,pair,words=[]){
     }
   }
   const classes=all.map(r=>ligatures.includes(r.cp)?2:isMark(r.cp)?3:1);
-  return {GSUB:layout(gsub),GPOS:layout(gpos),GDEF:cat(W(1,0,12,0,0,0),W(1,1,classes.length,...classes))};
+  const classDef=W(1,1,classes.length,...classes);
+  const gpos2=layout(gpos);
+  if(vary&&vary.store.size){
+    const store=vary.store.bytes(),head=cat(W(1,3,18,0,0,0,0),W(0,18+classDef.length));
+    return {GSUB:layout(gsub),GPOS:gpos2,GDEF:cat(head,classDef,store)};
+  }
+  return {GSUB:layout(gsub),GPOS:gpos2,GDEF:cat(W(1,0,12,0,0,0),classDef)};
 }

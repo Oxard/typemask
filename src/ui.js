@@ -215,6 +215,7 @@ click('createStyle',()=>{const name=$('newStyle').value.trim();requireValue(vali
   s=freshStyle(name);p.styles.push(s);selected=null;clearReport();$('newStyleBox').hidden=true;$('newStyle').value='';persist();refresh();
 });
 const makePresets={'Light':[-14,0,300],'Bold':[22,0,700],'Italic':[0,10,400],'Light Italic':[-14,10,300],'Bold Italic':[22,10,700]};
+$('format').addEventListener('change',()=>{$('vfBox').hidden=$('format').value!=='vf';});
 $('mkPreset').onchange=()=>{const [d,a,w]=makePresets[$('mkPreset').value];$('mkName').value=$('mkPreset').value;$('mkDelta').value=d;$('mkSlant').value=a;$('mkWeight').value=w;};
 click('makeStyle',async()=>{
   if(busy)return;const name=$('mkName').value.trim(),delta=+$('mkDelta').value,slant=+$('mkSlant').value,weight=+$('mkWeight').value;
@@ -283,6 +284,11 @@ click('export',()=>{
   const format=$('format').value,mode=$('checkMode').value;
   if(mode!=='draft')for(const style of ($('scope').value==='active'?[s]:p.styles.filter(t=>Object.values(t.glyphs).some(g=>g.d)))){
     const arr=gaps(style,mode);requireValue(!arr.length,style.name+' · '+tr('Missing')+' ('+arr.length+') '+arr.slice(0,16).map(cp=>String.fromCodePoint(cp)).join(' '));
+  }
+  if(format==='vf'){
+    const light=+$('vfLight').value,bold=+$('vfBold').value;
+    requireValue(int(light,-60,0)&&int(bold,0,80)&&(light||bold),'Stroke change must be −60 to 80 units and slant 0–20°.');
+    download(psName(p,s).replace(/-[^-]*$/,'')+'-VF.ttf',compile(p,s,'ttf',{variable:{light,bold}}),'font/ttf');return;
   }
   if($('scope').value==='active'){download(psName(p,s)+'.'+format,compile(p,s,format),'font/'+format);return;}
   const files={};for(const style of p.styles.filter(t=>Object.values(t.glyphs).some(g=>g.d))){

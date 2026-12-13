@@ -61,7 +61,7 @@ function makeGlyph(k,g,c,failed){
   const lean=slant&&(!arabic||slantArabic)?slant:0,tl=lean?t:0;
   const drawn=!!g.d,dx=drawn&&!mark?delta:0;
   let d=g.d;
-  if(drawn)try{d=transformOutline(g.d,{delta,ratio,slant:lean,metrics:m})||g.d;}catch(e){failed.push(k);d=g.d;}
+  if(drawn&&c.outlines!==false)try{d=transformOutline(g.d,{delta,ratio,slant:lean,metrics:m})||g.d;}catch(e){failed.push(k);d=g.d;}
   const ng={...g,d,width:mark?0:(drawn?Math.max(0,g.width+2*delta):g.width),shift:g.shift+dx};
   const names=anchorNames(cp);
   if(names.length){
