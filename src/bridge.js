@@ -1,7 +1,8 @@
 import {readEdit,pairLabel} from './kerning';
 import {spacing} from './font';
 import {glyphKey,parseKey,cpOf} from './alts';
-import {ligatureByCp} from './ligs';
+import {ligatureByCp,parseLigatures} from './ligs';
+import svgpath from 'svgpath';
 import {isMark,anchorNames,metrics2} from './arabic';
 
 // File bridge: the plugin mirrors a readable snapshot into the Figma file's shared plugin data
@@ -12,7 +13,7 @@ Read: "snapshot.parts" = N, then join "snapshot.0".."snapshot.N-1" and JSON.pars
 Snapshot: {schema:"typemask-bridge",version:1,project,family,activeStyle,styles:[{id,name,metrics,glyphs:{key:{char,label,width,left,right,anchors?}},kern:{pair:value}}]}.
 Glyph keys: decimal code point ("65"), or code point + "." + feature tag for alternates ("97.ss01"). Units: 1024 per em.
 Kern pairs are two characters in typing order. Add tatweel for Arabic joining forms: "ـمـد" = medial meem + final dal, "بـب" = initial beh + final beh. No tatweel = all forms.
-Write: set "suggestions" to JSON {schema:"typemask-suggestions",id,project,style?,note?,kern?:{pair:value},spacing?:{glyph:{left?,right?,width?,anchors?}},metrics?:{gap?,join?,top?,bottom?}}.
+Write: set "suggestions" to JSON {schema:"typemask-suggestions",id,project,style?,note?,kern?:{pair:value},spacing?:{glyph:{left?,right?,width?,anchors?}},metrics?:{gap?,join?,top?,bottom?},words?:{word:{d,width,tag?}}}. words adds or redraws a special word (ligature); d is SVG path data in print-frame units (origin x 64, baseline y = ascender, y down).
 Glyph in spacing = one character or a glyph key. Kern value 0 removes a pair. The designer reviews and applies it in the plugin, which then writes "suggestions.result".`;
 
 export function snapshot(p,s){
@@ -57,6 +58,19 @@ export function review(raw,p,active){
       changes.push({kind:'spacing',key:k,value:v,text:name+' · '+['left','width','right'].filter(f=>v[f]!==undefined).map(f=>f+' '+(f==='width'?g.width:sp[f])+' → '+v[f]).concat(Object.keys(v.anchors||{}).map(a=>a+' anchor')).join(', ')});
     }catch(err){errors.push(name+' · '+err.message);}
   }
+  // Special words with their drawing: {"الله":{d,width,tag?}}. d uses print-frame coordinates (origin x 64, baseline y = ascender).
+  let lines=String(p.ligatures||'');
+  for(const [word,v] of Object.entries(x.words||{})){
+    try{
+      const tag=v?.tag==='dlig'?'dlig':'liga',{list,map,errors:bad}=parseLigatures(lines+'\n'+word+' '+tag,p.ligatureMap);
+      if(bad.length)throw Error('not a valid special word');
+      const w=list.find(l=>l.text===word);
+      if(typeof v.d!=='string'||!v.d||v.d.length>200000||!/^[MLCQHVZSTAmlcqhvzsta0-9Ee.,+\s-]*$/.test(v.d)||svgpath(v.d).err)throw Error('invalid outline');
+      if(!int(v.width,1,8192))throw Error('invalid width');
+      lines=lines.split(/\r?\n/).some(l=>l.trim().split(/\s+/)[0]===word)?lines:(lines.trim()?lines.trim()+'\n':'')+word+(tag==='dlig'?' dlig':'');
+      changes.push({kind:'word',word,tag,cp:w.cp,map:map[word],lines,d:v.d,width:v.width,text:word+' · '+(style.glyphs[w.cp]?.d?'redrawn':'new special word')+' · width '+v.width});
+    }catch(err){errors.push(word+' · '+err.message);}
+  }
   for(const [k,v] of Object.entries(x.metrics||{})){
     if(!(k in metrics2)||!int(v,k==='gap'?0:-4096,4096)){errors.push(k+' · invalid metric');continue;}
     changes.push({kind:'metric',key:k,value:v,text:k+' '+style.metrics[k]+' → '+v});
@@ -64,8 +78,12 @@ export function review(raw,p,active){
   return {id:String(x.id||''),note:String(x.note||'').slice(0,500),style,changes,errors};
 }
 // Applies reviewed changes in order: width first, then bearings, as the Glyphs editor does.
-export function applyChanges(style,changes){
+export function applyChanges(style,changes,p){
   for(const c of changes){
+    if(c.kind==='word'){
+      if(p){p.ligatures=c.lines;if(c.map)p.ligatureMap={...p.ligatureMap,[c.word]:c.map};}
+      style.glyphs[c.cp]={...(style.glyphs[c.cp]||{}),width:c.width,shift:0,d:c.d};
+    }
     if(c.kind==='kern'){if(c.value===0)delete style.kern[c.key];else style.kern[c.key]=c.value;}
     if(c.kind==='metric')style.metrics[c.key]=c.value;
     if(c.kind==='spacing'){
