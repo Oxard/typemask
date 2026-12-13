@@ -1,5 +1,6 @@
 import {makeStyleAsync} from './style';
 import {installKerning} from './kerning-ui';
+import {buildAccents,ACCENT_CHARS} from './accents';
 import {parseGroups,setGroups,isKey,suggestGroups} from './kerning';
 import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,metrics2,missingForms,shown} from './arabic';
 import {tr,locale} from './locale';
@@ -67,6 +68,7 @@ const elem=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;r
 const presets={'Uppercase':'ABCDEFGHIJKLMNOPQRSTUVWXYZ','Lowercase':'abcdefghijklmnopqrstuvwxyz','Digits':'0123456789','Punctuation':'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~','Symbols':'©®™°±×÷€£¥•–—…','Accented Latin':Array.from({length:64},(_,i)=>String.fromCodePoint(192+i)).join('').replace(/[×÷]/g,''),'Spacing':' \u00a0\u2002\u2003\u2009'};
 const punctuation='،؛؟٪٫٬',digits='٠١٢٣٤٥٦٧٨٩';
 Object.assign(presets,{'Arabic letters':letters,'Arabic vowels':marks,'Arabic digits':digits,'Arabic punctuation':punctuation,'Lam–alef ligatures':String.fromCodePoint(...ligatures),'Persian letters':'پچژگکیۀ','Kurdish letters':'ڕڵێەۆڤھ'});
+presets['Accents']=ACCENT_CHARS;
 const englishRequired=Array.from({length:94},(_,i)=>i+33);
 const arabicRequired=expand([...letters+marks+digits+punctuation].map(c=>c.codePointAt(0))).concat(ligatures);
 function gaps(style,mode){
@@ -189,7 +191,7 @@ function acceptRow(r){
     const d=outline(r.parts);
     if(!d&&!/^\s$/u.test(String.fromCodePoint(cp)))return r.name+' · '+tr('Empty (skipped)');
     const old=s.glyphs[k];if(old&&old.d===d)return r.name+' · '+tr('Unchanged');
-    s.glyphs[k]={...(old||defaults(k)),d};return r.name+' · '+tr(old?'Updated':'Added');
+    const {built,...keep}=old||defaults(k);s.glyphs[k]={...keep,d};return r.name+' · '+tr(old?'Updated':'Added');
   }catch(e){return r.name+' · '+tr('Invalid outline')+' · '+tr(e.message);}
 }
 function importRows(rows){
@@ -231,6 +233,10 @@ click('makeStyle',async()=>{
     p.styles.push(style);s=style;selected=null;clearReport();persist();refresh();
     note(tr('Made')+' '+name+' '+tr('from')+' '+from.name+'.'+(failed.length?' '+tr('Kept unchanged')+': '+failed.map(k=>String.fromCodePoint(cpOf(k))).join(' '):'')+' '+tr('Reprint its frames to touch up the drawings.'));
   }finally{busy=false;$('makeStyle').disabled=false;}
+});
+click('buildAccents',()=>{
+  const {built,missing}=buildAccents(s);persist();refresh();
+  $('accentReport').textContent=tr('Built')+' '+built.length+(built.length?': '+built.map(cp=>String.fromCodePoint(cp)).join(' '):'')+(missing.length?'\n'+tr('Needs a base letter or accent')+' ('+missing.length+'): '+missing.slice(0,40).map(cp=>String.fromCodePoint(cp)).join(' '):'');
 });
 click('saveGroups',()=>{
   const text=$('kernGroups').value,{groups,errors}=parseGroups(text);
