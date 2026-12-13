@@ -1,6 +1,7 @@
 import {makeStyleAsync} from './style';
 import {installKerning} from './kerning-ui';
 import {buildAccents,ACCENT_CHARS} from './accents';
+import {makeTabular,makeOldstyle,fillPersian,label as numLabel} from './numbers';
 import {parseGroups,setGroups,isKey,suggestGroups} from './kerning';
 import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,metrics2,missingForms,shown} from './arabic';
 import {tr,locale} from './locale';
@@ -68,7 +69,7 @@ const elem=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;r
 const presets={'Uppercase':'ABCDEFGHIJKLMNOPQRSTUVWXYZ','Lowercase':'abcdefghijklmnopqrstuvwxyz','Digits':'0123456789','Punctuation':'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~','Symbols':'©®™°±×÷€£¥•–—…','Accented Latin':Array.from({length:64},(_,i)=>String.fromCodePoint(192+i)).join('').replace(/[×÷]/g,''),'Spacing':' \u00a0\u2002\u2003\u2009'};
 const punctuation='،؛؟٪٫٬',digits='٠١٢٣٤٥٦٧٨٩';
 Object.assign(presets,{'Arabic letters':letters,'Arabic vowels':marks,'Arabic digits':digits,'Arabic punctuation':punctuation,'Lam–alef ligatures':String.fromCodePoint(...ligatures),'Persian letters':'پچژگکیۀ','Kurdish letters':'ڕڵێەۆڤھ'});
-presets['Accents']=ACCENT_CHARS;
+presets['Accents']=ACCENT_CHARS;presets['Persian digits']='۰۱۲۳۴۵۶۷۸۹';
 const englishRequired=Array.from({length:94},(_,i)=>i+33);
 const arabicRequired=expand([...letters+marks+digits+punctuation].map(c=>c.codePointAt(0))).concat(ligatures);
 function gaps(style,mode){
@@ -237,6 +238,10 @@ click('makeStyle',async()=>{
 click('buildAccents',()=>{
   const {built,missing}=buildAccents(s);persist();refresh();
   $('accentReport').textContent=tr('Built')+' '+built.length+(built.length?': '+built.map(cp=>String.fromCodePoint(cp)).join(' '):'')+(missing.length?'\n'+tr('Needs a base letter or accent')+' ('+missing.length+'): '+missing.slice(0,40).map(cp=>String.fromCodePoint(cp)).join(' '):'');
+});
+for(const [id,fn] of [['makeTnum',makeTabular],['makeOnum',makeOldstyle],['fillPersian',fillPersian]])click(id,()=>{
+  const made=fn(s);persist();refresh();
+  $('numberReport').textContent=tr('Made')+' '+made.length+(made.length?': '+made.map(numLabel).join(' '):' · '+tr('Draw the digits first (or they are already made).'));
 });
 click('saveGroups',()=>{
   const text=$('kernGroups').value,{groups,errors}=parseGroups(text);
