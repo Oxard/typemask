@@ -25,13 +25,13 @@ const anc=point=>{
 const langs=indices=>W(0,65535,indices.length,...indices);
 // Contextual shaping stays in the Arabic script; kerning and alternates apply to every script.
 const arabicOnly=new Set(['init','medi','fina','rlig','curs','mark','mkmk']);
-function layout(features){
-  const lookups=[],entries=[];
+function layout(features,extType){
+  const lookups=[],entries=[],raw=[];
   // Lookup order matters outside HarfBuzz: joining forms, then lam-alef, then word ligatures, then the rest.
   const rank=n=>({fina:0,init:0,medi:0,rlig:1,liga:2,dlig:2})[n]??3;
   for(const [name,items] of Object.entries(features).sort(([a],[b])=>rank(a)-rank(b)||(a<b?-1:1))){
     if(!items.length)continue;
-    const indices=[];for(const [type,flags,sub] of items){indices.push(lookups.length);lookups.push(list(W(type,flags,1),[sub]));}
+    const indices=[];for(const [type,flags,sub] of items){indices.push(lookups.length);raw.push([type,flags,sub]);lookups.push(list(W(type,flags,1),[sub]));}
     entries.push([name,W(0,indices.length,...indices)]);
   }
   if(!entries.length)return null;
@@ -40,7 +40,15 @@ function layout(features){
     const indices=entries.flatMap(([name],i)=>!arabicOnly.has(name)||script==='arab'?[i]:[]);
     if(indices.length)scripts.push([T(script),cat(W(4,0),langs(indices))]);
   }
-  return list(W(1,0),[linked(W(scripts.length),scripts),linked(W(entries.length),entries.map(([n,b])=>[T(n),b])),list(W(lookups.length),lookups)]);
+  const scriptList=linked(W(scripts.length),scripts),featureList=linked(W(entries.length),entries.map(([n,b])=>[T(n),b]));
+  if(lookups.reduce((n,l)=>n+l.length,0)<60000)return list(W(1,0),[scriptList,featureList,list(W(lookups.length),lookups)]);
+  // Too big for 16-bit offsets: extension lookups point (32-bit) at subtables stored after the lookup list.
+  const stubs=raw.map(([type,flags])=>cat(W(extType,flags,1,8),W(1,type,0,0)));
+  const head=list(W(1,0),[scriptList,featureList,list(W(stubs.length),stubs)]);
+  const listAt=10+scriptList.length+featureList.length,out=cat(head,...raw.map(r=>r[2])),v=new DataView(out.buffer);
+  let at=head.length;
+  raw.forEach(([,,sub],i)=>{const ext=listAt+2+2*stubs.length+16*i+8;v.setUint32(ext+4,at-ext);at+=sub.length;});
+  return out;
 }
 function sub1(rows){
   const values=rows.map(r=>r[1]);return cat(W(2,6+2*rows.length,rows.length,...values),cov(rows.map(r=>r[0])));
@@ -121,10 +129,10 @@ export function shapeTables(index,s,alts,pair,words=[],vary=null){
   }
   const classes=all.map(r=>ligatures.includes(r.cp)?2:isMark(r.cp)?3:1);
   const classDef=W(1,1,classes.length,...classes);
-  const gpos2=layout(gpos);
+  const gpos2=layout(gpos,9);
   if(vary&&vary.store.size){
     const store=vary.store.bytes(),head=cat(W(1,3,18,0,0,0,0),W(0,18+classDef.length));
-    return {GSUB:layout(gsub),GPOS:gpos2,GDEF:cat(head,classDef,store)};
+    return {GSUB:layout(gsub,7),GPOS:gpos2,GDEF:cat(head,classDef,store)};
   }
-  return {GSUB:layout(gsub),GPOS:gpos2,GDEF:cat(W(1,0,12,0,0,0),classDef)};
+  return {GSUB:layout(gsub,7),GPOS:gpos2,GDEF:cat(W(1,0,12,0,0,0),classDef)};
 }

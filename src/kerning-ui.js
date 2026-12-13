@@ -1,4 +1,4 @@
-import {sheetRows,collectEdits,readEdit,rtlPair,insideLamAlef,resolvePair,pairLabel,contextText,baseKey,isArabic} from './kerning';
+import {sheetRows,collectEdits,readEdit,rtlPair,insideLamAlef,resolvePair,pairLabel,contextText,baseKey,isArabic,keyCps} from './kerning';
 import {formOf,isLetter,isMark,info} from './arabic';
 import {isAltKey} from './alts';
 import {compile} from './font';
@@ -6,7 +6,7 @@ import {compile} from './font';
 async function proofImages(p,s,rows){
   const drawable=rows.filter(row=>{
     if(!row.pair)return false;
-    try{const cps=resolvePair(row.pair);if(!cps||!cps.every(cp=>s.glyphs[cp]?.d))return false;row.text=contextText(cps.join(','),s.glyphs);return true;}catch(e){return false;}
+    try{const r=resolvePair(row.pair);if(!r)return false;const key=r.join(','),cps=keyCps(key);if(!cps.every(cp=>cp&&s.glyphs[cp]?.d))return false;row.text=contextText(key,s.glyphs);return true;}catch(e){return false;}
   });
   if(!drawable.length)return;
   const name='Sheet'+Date.now(),face=new FontFace(name,compile(p,s,'otf'));
@@ -51,7 +51,7 @@ export function installKerning({$,tr,click,run,send,note,persist,page,project,st
   }
   function sourceText(key){
     if(!key){$('kernSource').textContent=tr('Enter two characters. Add ـ to choose Arabic joining forms.');return;}
-    const {value,from}=saved(key),missing=key.split(',').map(Number).filter(cp=>!drawn(cp));
+    const {value,from}=saved(key),missing=keyCps(key).filter(cp=>!cp||!drawn(cp));
     $('kernSource').textContent=(from==='pair'?tr('Saved')+' · '+value:from?tr('Inherited from')+' '+pairLabel(from)+' · '+value:tr('Not set'))+
       (missing.length?' · '+tr('Not drawn')+' · '+String.fromCodePoint(...missing):'')+(queue.length?' · '+(queueAt+1)+' / '+queue.length:'');
   }
@@ -71,7 +71,7 @@ export function installKerning({$,tr,click,run,send,note,persist,page,project,st
       const family='TypemaskLive'+token,face=new FontFace(family,compile(project(),draft,'otf'));await face.load();
       if(token!==liveToken)return;
       if(liveFace)document.fonts.delete(liveFace);document.fonts.add(face);liveFace=face;
-      const text=contextText(key,s.glyphs),cps=key.split(',').map(Number),rtl=rtlPair(...cps);
+      const text=contextText(key,s.glyphs),cps=keyCps(key),rtl=rtlPair(...cps);
       box.dir=rtl?'rtl':'ltr';box.style.fontFamily=family;box.style.fontKerning='normal';
       const pad=rtl?'':(/[a-z]/.test(text)?'nn':'HH');
       box.replaceChildren(Object.assign(document.createElement('div'),{textContent:text}),Object.assign(document.createElement('div'),{className:'ctx',textContent:rtl?'بب'+text+'بب':pad+text+pad}));
@@ -168,7 +168,7 @@ export function installKerning({$,tr,click,run,send,note,persist,page,project,st
           const {value,from}=saved(key);if(from)set_++;
           const b=document.createElement('button');b.type='button';b.className='pairChip'+(from==='pair'?' set':from?' inherited':'')+(key===current?' on':'');
           const t=Object.assign(document.createElement('span'),{textContent:contextText(key,style().glyphs)});t.style.fontFamily=family;t.style.fontKerning='normal';
-          t.dir=rtlPair(...key.split(',').map(Number))?'rtl':'ltr';
+          t.dir=rtlPair(...keyCps(key))?'rtl':'ltr';
           b.append(t,Object.assign(document.createElement('small'),{textContent:from?String(value):'·'}));
           b.title=pairLabel(key);b.onclick=()=>{queue=keys;queueAt=i;load(key);board();};
           grid.append(b);

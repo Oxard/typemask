@@ -13,8 +13,36 @@ export const keyOf=text=>[...text].map(ch=>ch.codePointAt(0)).join(',');
 // Without a tatweel a pair applies to every form of both letters, as in V3.0.
 const TATWEEL='ـ';
 const joinsLeft=cp=>!!formOf(cp,'initial');
-const isForm=cp=>cp>=0xfb50&&cp<=0xfeff&&!ligatures.includes(cp)&&info(cp).base!==cp;
+const isForm=cp=>(cp>=0xfb50&&cp<=0xfeff||cp>=0xf600&&cp<=0xf6ff)&&!ligatures.includes(cp)&&info(cp).base!==cp;
+// Kerning groups ("class kerning"): one per line, "round: O C G Q" or "دال: د ذ". Pairs name a group as @round.
+const GROUP=/^@[\p{L}\p{N}_-]{1,32}$/u;
+let groups=new Map();
+export function parseGroups(text){
+  const out=new Map(),errors=[];
+  for(const raw of String(text||'').split(/\r?\n/)){
+    const line=raw.trim();if(!line)continue;
+    const m=/^@?([\p{L}\p{N}_-]{1,32})\s*[:=]\s*(.+)$/u.exec(line);
+    const members=m?[...new Set([...m[2].replace(/\s+/g,'')].map(c=>c.codePointAt(0)))].filter(cp=>!/[\p{C}\p{M}]/u.test(String.fromCodePoint(cp))&&cp!==0x640):[];
+    if(!m||!members.length||out.has(m[1])){errors.push(line);continue;}
+    out.set(m[1],members);
+  }
+  return {groups:out,errors};
+}
+export function setGroups(text){groups=parseGroups(text).groups;}
+export const isGroup=item=>typeof item==='string'&&item[0]==='@';
+export const groupMembers=item=>groups.get(String(item).slice(1))||[];
+// A representative code point per item, for previews: a group shows its first member.
+export const keyCps=key=>key.split(',').map(x=>isGroup(x)?groupMembers(x)[0]:Number(x));
+export const isKey=k=>{const parts=String(k).split(',');return parts.length===2&&parts.every(x=>/^\d+$/.test(x)||GROUP.test(x));};
 export function resolvePair(text){
+  if(String(text??'').includes('@')){
+    const tokens=String(text).trim().split(/\s+/);
+    if(tokens.length!==2)throw Error('Write a group pair with a space, like @round @round or T @round.');
+    return tokens.map(t=>{
+      if(t[0]==='@'){if(!GROUP.test(t)||!groups.has(t.slice(1)))throw Error('No kerning group named '+t+'.');return t;}
+      const c=[...t];if(c.length!==1)throw Error('Write a group pair with a space, like @round @round or T @round.');return c[0].codePointAt(0);
+    });
+  }
   const chars=[...String(text??'')];
   if(chars.length===2&&!chars.includes(TATWEEL))return chars.map(c=>c.codePointAt(0));
   const lead=chars[0]===TATWEEL,trail=chars.length>1&&chars[chars.length-1]===TATWEEL;
@@ -31,6 +59,7 @@ export function resolvePair(text){
 }
 // Readable label for a pair key: presentation forms are written as base letters with tatweel.
 export function pairLabel(key){
+  if(key.includes('@'))return key.split(',').map(x=>isGroup(x)?x:String.fromCodePoint(+x)).join(' ');
   const cps=key.split(',').map(Number);
   if(!cps.some(isForm))return String.fromCodePoint(...cps);
   const [a,b]=cps.map(cp=>isForm(cp)?info(cp):{base:cp,form:'isolated'});
@@ -39,13 +68,14 @@ export function pairLabel(key){
 }
 // Text that shapes into the pair's forms, using tatweel (or beh) as the joining neighbour.
 export function contextText(key,glyphs){
+  if(key.includes('@')){const cps=keyCps(key);if(cps.some(c=>!c))return '';return contextText(cps.join(','),glyphs);}
   const label=pairLabel(key);if(!label.includes(TATWEEL))return label;
   const joiner=glyphs[0x640]?.d?TATWEEL:'ب',chars=[...label];
   // Only an outer tatweel needs a real neighbour; an inner one just marks the join.
   return chars.map((c,i)=>c!==TATWEEL?c:i===0||i===chars.length-1?joiner:'').join('');
 }
 // The generic pair behind a form-specific one, for showing inherited values.
-export const baseKey=key=>key.split(',').map(cp=>isForm(+cp)?info(+cp).base:+cp).join(',');
+export const baseKey=key=>key.includes('@')?key:key.split(',').map(cp=>isForm(+cp)?info(+cp).base:+cp).join(',');
 const normalized=s=>String(s??'').trim().normalize('NFC');
 export function readEdit(pair,amount){
   pair=normalized(pair);amount=normalized(amount)
@@ -55,7 +85,7 @@ export function readEdit(pair,amount){
   if(!pair&&!amount)return null;
   const cps=pair?resolvePair(pair):null;
   if(!amount&&cps)return null;
-  if(!cps||cps.some(cp=>/[\p{C}\p{M}\s]/u.test(String.fromCodePoint(cp))))throw Error('Enter two visible characters in typing order.');
+  if(!cps||cps.some(cp=>!isGroup(cp)&&/[\p{C}\p{M}\s]/u.test(String.fromCodePoint(cp))))throw Error('Enter two visible characters in typing order.');
   if(!/^[+-]?\d+$/.test(amount)||Math.abs(Number(amount))>8192)throw Error('Enter a whole adjustment from −8192 to 8192.');
   return {key:cps.join(','),value:Number(amount)};
 }
@@ -80,9 +110,14 @@ export function collectEdits(rows){
 export function fontPairs(kern,indices){
   const records=new Map();
   // Logical-character rules expand to contextual glyphs. A form-specific rule wins.
-  const specificity=k=>k.split(',').reduce((n,cp)=>n+(+cp>=0xfb50&&+cp<=0xfeff),0);
+  // Group pairs come first so glyph pairs override them: group+group, then group+glyph, then glyph+glyph.
+  // Between groups, the smaller group wins.
+  const specificity=k=>k.split(',').reduce((n,x)=>n+(isGroup(x)?1000-Math.min(999,groupMembers(x).length):10000+isForm(+x)),0);
   for(const [key,val] of Object.entries(kern).sort(([a],[b])=>specificity(a)-specificity(b))){
-    const [a,b]=key.split(',').map(Number),rtl=rtlPair(a,b);
+    const items=key.split(','),[a,b]=keyCps(key);if(!a||!b)continue;
+    const side=x=>isGroup(x)?groupMembers(x):[Number(x)];
+    for(const a of side(items[0]))for(const b of side(items[1])){
+    const rtl=rtlPair(a,b);
     const left=expand([a]),right=expand([b]);
     // A shaped lam–alef ends with alef and starts with lam.
     if(lamPairs.includes(a))left.push(...ligatures.slice(2*lamPairs.indexOf(a),2*lamPairs.indexOf(a)+2));
@@ -92,6 +127,13 @@ export function fontPairs(kern,indices){
       const first=indices.get(x),second=indices.get(y);
       records.set(first+','+second,{first,second,val,rtl});
     }
+    }
   }
   return [...records.values()].filter(r=>r.val).sort((a,b)=>a.first-b.first||a.second-b.second);
+}
+
+// Common groups by side shape. Only drawn letters are listed; groups with fewer than two drop out.
+const COMMON=[['round','OCGQ'],['straight','HIMN'],['o','ocedq'],['n','nmhr'],['vw','VW'],['vwy','vwy'],['ب','بتثنيپی'],['ج','جحخچ'],['د','دذ'],['ر','رزژڕ'],['س','سش'],['ص','صض'],['ط','طظ'],['ع','عغ'],['ف','فڤق'],['ك','كکگ'],['و','وؤۆ'],['ا','اأإآٱ']];
+export function suggestGroups(drawn){
+  return COMMON.map(([n,chars])=>[n,[...chars].filter(c=>drawn.has(c.codePointAt(0)))]).filter(([,m])=>m.length>1);
 }

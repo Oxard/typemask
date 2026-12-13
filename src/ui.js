@@ -1,5 +1,6 @@
 import {makeStyleAsync} from './style';
 import {installKerning} from './kerning-ui';
+import {parseGroups,setGroups,isKey,suggestGroups} from './kerning';
 import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,metrics2,missingForms,shown} from './arabic';
 import {tr,locale} from './locale';
 import {outline,bounds,spacing,compile,psName} from './font';
@@ -30,6 +31,7 @@ function validate(x){
   for(const key of ['designer','website','license','copyright'])requireValue(typeof x[key]==='string','Invalid metadata.');
   x.formatVersion=4;x.alternates=typeof x.alternates==='string'?x.alternates.slice(0,20000):'';
   x.ligatures=typeof x.ligatures==='string'?x.ligatures.slice(0,20000):'';
+  x.kernGroups=typeof x.kernGroups==='string'?x.kernGroups.slice(0,20000):'';setGroups(x.kernGroups);
   const lm=x.ligatureMap&&typeof x.ligatureMap==='object'&&!Array.isArray(x.ligatureMap)?x.ligatureMap:{};
   x.ligatureMap=Object.fromEntries(Object.entries(lm).filter(([k,v])=>typeof k==='string'&&k.length<=48&&int(v,0xe000,0xf8ff)));x.language=x.language==='ar'?'ar':'en';
   requireValue(x.familyAr===undefined||typeof x.familyAr==='string'&&x.familyAr.length<=128,'Invalid metadata.');
@@ -49,7 +51,7 @@ function validate(x){
       if(g.anchors)for(const [tag,point] of Object.entries(g.anchors))requireValue(anchorNames(parsed.cp).includes(tag)&&Array.isArray(point)&&point.length===2&&point.every(n=>int(n,-8192,8192)),'Invalid anchor coordinates.');
       if(g.d)bounds(g.d);
     }
-    for(const [k,v] of Object.entries(t.kern))requireValue(/^\d+,\d+$/.test(k)&&k.split(',').every(c=>code(+c))&&int(v,-8192,8192),'Invalid kerning pair.');
+    for(const [k,v] of Object.entries(t.kern))requireValue(isKey(k)&&k.split(',').every(c=>c[0]==='@'||code(+c))&&int(v,-8192,8192),'Invalid kerning pair.');
   }
   return x;
 }
@@ -127,7 +129,7 @@ function refresh(){
   $('grid').replaceChildren(...Object.keys(s.glyphs).map(k=>{const b=elem('button',wordOf(cpOf(k))?.text||shown(cpOf(k)).trim()||'␣');if(isAltKey(k))b.append(elem('sup',altOf(k)));b.className=selected===k?'on':'';b.title=label(k);b.onclick=()=>{selected=k;refresh();};return b;}));
   const g=selected!=null&&s.glyphs[selected];$('spacing').hidden=!g;
   if(g){anchorEditor(g);for(const k of ['left','right','width'])$(k).disabled=isMark(cpOf(selected));const sp=spacing(g);$('glyphTitle').textContent=label(selected);$('left').value=sp.left;$('right').value=sp.right;$('width').value=g.width;}
-  $('reprint').hidden=!Object.keys(s.glyphs).length;$('alts').value=p.alternates||'';$('ligs').value=p.ligatures||'';printCount();if(active==='Preview')run(proof)();
+  $('reprint').hidden=!Object.keys(s.glyphs).length;$('alts').value=p.alternates||'';$('ligs').value=p.ligatures||'';$('kernGroups').value=p.kernGroups||'';printCount();if(active==='Preview')run(proof)();
 }
 function anchorEditor(g){
   const box=$('anchors');box.replaceChildren();
@@ -229,6 +231,17 @@ click('makeStyle',async()=>{
     p.styles.push(style);s=style;selected=null;clearReport();persist();refresh();
     note(tr('Made')+' '+name+' '+tr('from')+' '+from.name+'.'+(failed.length?' '+tr('Kept unchanged')+': '+failed.map(k=>String.fromCodePoint(cpOf(k))).join(' '):'')+' '+tr('Reprint its frames to touch up the drawings.'));
   }finally{busy=false;$('makeStyle').disabled=false;}
+});
+click('saveGroups',()=>{
+  const text=$('kernGroups').value,{groups,errors}=parseGroups(text);
+  $('groupReport').textContent=errors.length?tr('Check these group lines')+': '+errors.join(' / '):groups.size+' '+tr('groups saved.');
+  if(errors.length)return;p.kernGroups=text;setGroups(text);persist();refresh();
+});
+click('suggestGroups',()=>{
+  const have=new Set(Object.keys(s.glyphs).filter(k=>s.glyphs[k].d).map(Number)),cur=parseGroups($('kernGroups').value).groups;
+  const lines=suggestGroups(have).filter(([n])=>!cur.has(n)).map(([n,m])=>n+': '+m.join(' '));
+  $('kernGroups').value=($('kernGroups').value.trim()?$('kernGroups').value.trim()+'\n':'')+lines.join('\n');
+  $('groupReport').textContent=lines.length+' '+tr('groups suggested. Review them, then Save groups.');
 });
 const kerning=installKerning({$,tr,click,run,send,note,persist,page,project:()=>p,style:()=>s,ready:()=>ready});
 let suggestion=null,undo=null;

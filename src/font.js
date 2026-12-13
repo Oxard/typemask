@@ -1,4 +1,4 @@
-import {fontPairs} from './kerning';
+import {fontPairs,setGroups} from './kerning';
 import {shapeTables} from './layout';
 import {isMark} from './arabic';
 import {isAltKey,parseKey} from './alts';
@@ -61,6 +61,17 @@ function join(...parts){
   for(const p of parts){data.set(p,at);at+=p.length;}return data;
 }
 const tag=s=>Uint8Array.from(s,c=>c.charCodeAt(0));
+// Big kerning tables (group pairs expand to many glyph pairs) split into several subtables by first glyph.
+function pairPositions(rows,rtl){
+  const out=[];let chunk=[],size=14,first=null;
+  for(const r of rows){
+    const add=(rtl?6:4)+(r.first!==first?6:0);
+    if(chunk.length&&r.first!==first&&size+add>60000){out.push(pairPosition(chunk,rtl));chunk=[];size=14;}
+    chunk.push(r);size+=add;first=r.first;
+  }
+  if(chunk.length)out.push(pairPosition(chunk,rtl));
+  return out;
+}
 function pairPosition(rows,rtl){
   const groups=new Map();
   for(const {first,second,val} of rows){
@@ -111,7 +122,7 @@ function finish(buffer,pairs,s,version,indices,nameTables,alts,names,specials=[]
   }
   for(const [tag,data] of nameTables)tables.set(tag,data);
   if(names)tables.set('post',postNames(tables.get('post'),names));
-  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}),specials,vary);
+  const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return pairPositions(rows,rtl);}),specials,vary);
   if(vary)for(const k of ['gvar','fvar','STAT'])tables.set(k,vary[k]);
   for(const [name,bytes] of Object.entries(layout))if(bytes)tables.set(name,bytes);
   new DataView(tables.get('hhea').buffer).setInt16(8,s.metrics.gap);
@@ -172,6 +183,7 @@ function altPairs(pairs,indices,alts){
 // opts.variable = {light, bold, ratio}: a TrueType variable font with a weight axis (300–700).
 export function compile(p,s,format,opts={}){
   const variable=format==='ttf'&&opts.variable?opts.variable:null;
+  setGroups(p.kernGroups);
   const m=s.metrics, glyphs=[new ot.Glyph({name:'.notdef',advanceWidth:544,path:glyphPath('M96 180H540V800H96Z M144 230V750H492V230Z',0,m.asc,format==='otf')})];
   const entries={32:{width:320,shift:0,d:''}};
   for(const [k,g] of Object.entries(s.glyphs))if(!isAltKey(k))entries[k]=g;
