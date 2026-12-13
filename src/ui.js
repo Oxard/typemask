@@ -279,13 +279,13 @@ function receiveSuggestion(raw){
   undo=null;showSuggestion();note(tr('Claude sent suggestions. Review them in Kerning.'));
 }
 click('claudeApply',()=>{
-  const r=suggestion?.review;if(!r)return;const i=p.styles.indexOf(r.style),backup=JSON.stringify(r.style),words={ligatures:p.ligatures,ligatureMap:p.ligatureMap};
-  try{applyChanges(r.style,r.changes,p);}catch(e){p.styles[i]=JSON.parse(backup);if(s.id===p.styles[i].id)s=p.styles[i];Object.assign(p,words);throw e;}
+  const r=suggestion?.review;if(!r)return;const i=p.styles.indexOf(r.style),backup=JSON.stringify(r.style),words={ligatures:p.ligatures,ligatureMap:p.ligatureMap,kernGroups:p.kernGroups};
+  try{applyChanges(r.style,r.changes,p);}catch(e){setGroups(words.kernGroups);p.styles[i]=JSON.parse(backup);if(s.id===p.styles[i].id)s=p.styles[i];Object.assign(p,words);throw e;}
   undo={index:i,json:backup,words};send('suggestionsDone',{result:{id:r.id,status:'applied',applied:r.changes.length,errors:r.errors}});
   suggestion=null;persist();refresh();showSuggestion();note(tr('Applied pairs')+' · '+r.changes.length);
 });
 click('claudeDismiss',()=>{send('suggestionsDone',{result:{id:suggestion?.review?.id||'',status:'dismissed'}});suggestion=null;showSuggestion();});
-click('claudeUndo',()=>{if(!undo)return;const restored=JSON.parse(undo.json);if(undo.words)Object.assign(p,undo.words);if(s.id===restored.id)s=restored;p.styles[undo.index]=restored;undo=null;persist();refresh();showSuggestion();});
+click('claudeUndo',()=>{if(!undo)return;const restored=JSON.parse(undo.json);if(undo.words){Object.assign(p,undo.words);setGroups(p.kernGroups);}if(s.id===restored.id)s=restored;p.styles[undo.index]=restored;undo=null;persist();refresh();showSuggestion();});
 async function proof(){
   const token=++proofToken;const area=$('proof');area.textContent='';$('missing').textContent='';
   if(!Object.values(s.glyphs).some(g=>g.d)){area.textContent=tr('Load a drawn glyph to preview it here.');area.style.font='inherit';return;}

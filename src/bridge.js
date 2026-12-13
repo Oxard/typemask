@@ -1,4 +1,4 @@
-import {readEdit,pairLabel} from './kerning';
+import {readEdit,pairLabel,parseGroups,setGroups} from './kerning';
 import {spacing} from './font';
 import {glyphKey,parseKey,cpOf} from './alts';
 import {ligatureByCp,parseLigatures} from './ligs';
@@ -13,7 +13,7 @@ Read: "snapshot.parts" = N, then join "snapshot.0".."snapshot.N-1" and JSON.pars
 Snapshot: {schema:"typemask-bridge",version:1,project,family,activeStyle,styles:[{id,name,metrics,glyphs:{key:{char,label,width,left,right,anchors?}},kern:{pair:value}}]}.
 Glyph keys: decimal code point ("65"), or code point + "." + feature tag for alternates ("97.ss01"). Units: 1024 per em.
 Kern pairs are two characters in typing order. Add tatweel for Arabic joining forms: "ـمـد" = medial meem + final dal, "بـب" = initial beh + final beh. No tatweel = all forms.
-Write: set "suggestions" to JSON {schema:"typemask-suggestions",id,project,style?,note?,kern?:{pair:value},spacing?:{glyph:{left?,right?,width?,anchors?}},metrics?:{gap?,join?,top?,bottom?},words?:{word:{d,width,tag?}}}. words adds or redraws a special word (ligature); d is SVG path data in print-frame units (origin x 64, baseline y = ascender, y down).
+Write: set "suggestions" to JSON {schema:"typemask-suggestions",id,project,style?,note?,kern?:{pair:value},spacing?:{glyph:{left?,right?,width?,anchors?}},metrics?:{gap?,join?,top?,bottom?},kernGroups?:"name: letters\\n...",glyphs?:{char or U+XXXX:{d,width,shift?,anchors?,replace?}},words?:{word:{d,width,tag?}}}. words adds or redraws a special word (ligature); d is SVG path data in print-frame units (origin x 64, baseline y = ascender, y down).
 Glyph in spacing = one character or a glyph key. Kern value 0 removes a pair. The designer reviews and applies it in the plugin, which then writes "suggestions.result".`;
 
 export function snapshot(p,s){
@@ -33,6 +33,7 @@ function keyFor(name,style){
   if(parseKey(name))return name;
   const chars=[...name];
   if(chars.length===1)return glyphKey(chars[0].codePointAt(0));
+  const u=/^U\+([0-9A-F]{4,6})(?:\.([a-z0-9]{4}))?$/i.exec(name);if(u&&parseKey(parseInt(u[1],16)+(u[2]?'.'+u[2]:'')))return parseInt(u[1],16)+(u[2]?'.'+u[2]:'');
   throw Error('Unknown glyph '+name);
 }
 // Turns a suggestion record into a list of checked changes, without touching the project.
@@ -43,9 +44,30 @@ export function review(raw,p,active){
   const style=x.style?p.styles.find(t=>t.id===x.style||t.name===x.style):active;
   if(!style)throw Error('Suggested style not found: '+x.style);
   const changes=[],errors=[];
+  // Kerning groups come first so @group pairs below can be read.
+  if(x.kernGroups!==undefined){
+    const {groups,errors:bad}=parseGroups(x.kernGroups);
+    if(typeof x.kernGroups!=='string'||bad.length)errors.push('kernGroups · '+(bad[0]||'not text'));
+    else{changes.push({kind:'groups',text:'Kerning groups · '+[...groups.keys()].join(' '),value:x.kernGroups});setGroups(x.kernGroups);}
+  }
+  try{
   for(const [pair,value] of Object.entries(x.kern||{})){
     try{const e=readEdit(pair,String(value));if(e)changes.push({kind:'kern',key:e.key,value:e.value,text:pairLabel(e.key)+' → '+e.value+' ('+(style.kern[e.key]??0)+')'});}
     catch(err){errors.push(pair+' · '+err.message);}
+  }
+  }finally{setGroups(p.kernGroups);}
+  // New or redrawn glyphs: {"ڵ":{d,width,shift?,anchors?},"U+F601":{...}}. Drawn glyphs are kept unless replace is true.
+  for(const [name,v] of Object.entries(x.glyphs||{})){
+    try{
+      const k=keyFor(name,style),cp=cpOf(k),old=style.glyphs[k];
+      if(old?.d&&!v.replace)throw Error('already drawn (send replace:true to redraw)');
+      if(typeof v.d!=='string'||!v.d||v.d.length>200000||!/^[MLCQHVZSTAmlcqhvzsta0-9Ee.,+\s-]*$/.test(v.d)||svgpath(v.d).err)throw Error('invalid outline');
+      const width=isMark(cp)?0:v.width,shift=v.shift??0;
+      if(!int(width,0,8192)||!int(shift,-8192,8192))throw Error('invalid width');
+      const allowed=anchorNames(cp);
+      for(const [a,pt] of Object.entries(v.anchors||{}))if(!allowed.includes(a)||!Array.isArray(pt)||pt.length!==2||!pt.every(n=>int(n,-8192,8192)))throw Error('invalid anchor '+a);
+      changes.push({kind:'glyph',key:k,value:{width,shift,d:v.d,...(v.anchors?{anchors:v.anchors}:{})},text:name+' · '+(old?.d?'redrawn':'new glyph')+' · width '+width});
+    }catch(err){errors.push(name+' · '+err.message);}
   }
   for(const [name,v] of Object.entries(x.spacing||{})){
     try{
@@ -80,6 +102,8 @@ export function review(raw,p,active){
 // Applies reviewed changes in order: width first, then bearings, as the Glyphs editor does.
 export function applyChanges(style,changes,p){
   for(const c of changes){
+    if(c.kind==='groups'&&p){p.kernGroups=c.value;setGroups(c.value);}
+    if(c.kind==='glyph')style.glyphs[c.key]={...c.value};
     if(c.kind==='word'){
       if(p){p.ligatures=c.lines;if(c.map)p.ligatureMap={...p.ligatureMap,[c.word]:c.map};}
       style.glyphs[c.cp]={...(style.glyphs[c.cp]||{}),width:c.width,shift:0,d:c.d};

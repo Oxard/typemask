@@ -29,19 +29,44 @@ function mapItem(item,f){
   }
 }
 
+// Separate parts of an outline: each outer contour with the holes inside it.
+function components(sc,item){
+  const kids=item.className==='CompoundPath'?item.children.slice():[item];
+  if(kids.length<2)return [item];
+  const area=c=>Math.abs(c.area),sign=Math.sign(kids.reduce((m,c)=>area(c)>area(m)?c:m).area);
+  const outers=kids.filter(c=>Math.sign(c.area)===sign),holes=kids.filter(c=>Math.sign(c.area)!==sign);
+  return outers.map(o=>{
+    const own=holes.filter(h=>o.bounds.contains(h.bounds)&&o.contains(h.interiorPoint));
+    return new sc.CompoundPath({pathData:[o,...own].map(c=>c.pathData).join(' '),fillRule:'nonzero'});
+  });
+}
 export function transformOutline(d,{delta=0,ratio=.6,slant=0,metrics}){
   if(!d)return d;
   const sc=scope(),asc=metrics.asc,dv=delta*ratio;
   try{
     let item=sc.PathItem.create(d);
     if(delta){
-      const k=ratio?1/ratio:1;
-      item.scale(1,k,new sc.Point(0,asc));
-      const grown=offsetPath(item,delta,{join:'round',limit:4});
-      item.remove();item=grown;
-      item.scale(1,1/k,new sc.Point(0,asc));
-      const map=yMap(metrics,dv);
-      mapItem(item,pt=>new sc.Point(pt.x,asc-map(asc-pt.y)));
+      const k=ratio?1/ratio:1,map=yMap(metrics,dv);
+      const grow=it=>{it.scale(1,k,new sc.Point(0,asc));const g=offsetPath(it,delta,{join:'round',limit:4});it.remove();g.scale(1,1/k,new sc.Point(0,asc));mapItem(g,pt=>new sc.Point(pt.x,asc-map(asc-pt.y)));return g;};
+      const parts=components(sc,item);
+      if(delta>0&&parts.length>1){
+        // Grow each separate part on its own, then keep dots (i, j, Arabic dots) from closing onto the body.
+        const before=parts.map(c=>c.bounds.clone()),grown=parts.map(grow),after=grown.map(c=>c.bounds);
+        const big=Math.max(...before.map(b=>b.area));
+        grown.forEach((g,i)=>{
+          if(before[i].area>big*.25)return;
+          for(let j=0;j<grown.length;j++){
+            if(j===i||before[j].right<=before[i].left||before[j].left>=before[i].right)continue;
+            const above=before[i].bottom<=before[j].top;// frame y grows down: part i sits above part j
+            const below=before[i].top>=before[j].bottom;if(!above&&!below)continue;
+            const gap0=above?before[j].top-before[i].bottom:before[i].top-before[j].bottom;
+            const gap1=above?after[j].top-g.bounds.bottom:g.bounds.top-after[j].bottom;
+            const want=Math.max(Math.min(gap0,20),gap0*.75);
+            if(gap1<want)g.translate(new sc.Point(0,above?-(want-gap1):(want-gap1)));
+          }
+        });
+        item.remove();item=grown.reduce((a,b)=>a.unite(b));
+      }else item=grow(item);
     }
     if(slant){const t=Math.tan(slant*Math.PI/180);mapItem(item,pt=>new sc.Point(pt.x+(asc-pt.y)*t,pt.y));}
     if(item.className==='CompoundPath'||item.resolveCrossings)item=item.resolveCrossings().reorient(true,true);
