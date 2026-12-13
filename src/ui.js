@@ -250,7 +250,7 @@ click('checkUpdate',async()=>{
   const r=await checkUpdate();
   if(!r.configured){$('updateReport').textContent=tr('This copy has no update source yet. New versions arrive from Claude in your project.');return;}
   if(!r.available){$('updateReport').textContent=tr('You have the latest version')+' ('+r.current+').';return;}
-  $('updateReport').textContent=tr('New version')+' '+r.latest+(r.notes?'\n'+r.notes:'')+'\n'+tr('Download it, unzip it over your TypeMask folder, then reopen the plugin.');
+  $('updateReport').textContent=tr('New version')+' '+r.latest+(r.notes?'\n'+r.notes:'')+'\n'+tr('Download and unzip it, then in Figma choose Plugins › Development › Import plugin from manifest and pick its manifest.json.');
   if(r.url){$('updateLink').href=r.url;$('updateLink').hidden=false;}
 });
 click('saveGroups',()=>{

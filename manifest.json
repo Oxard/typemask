@@ -1,1 +1,1 @@
-{"name":"Typemask","id":"1693114206185902147","api":"1.0.0","main":"dist/code.js","ui":"dist/ui.html","editorType":["figma"],"documentAccess":"dynamic-page","networkAccess":{"allowedDomains":["none"]}}
+{"name":"Typemask","id":"1693114206185902147","api":"1.0.0","main":"dist/code.js","ui":"dist/ui.html","editorType":["figma"],"documentAccess":"dynamic-page","networkAccess":{"allowedDomains":["https://api.github.com"],"reasoning":"Checks GitHub for new TypeMask releases."}}
