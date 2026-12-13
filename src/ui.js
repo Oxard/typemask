@@ -1,3 +1,4 @@
+import {makeStyleAsync} from './style';
 import {installKerning} from './kerning-ui';
 import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,metrics2,missingForms} from './arabic';
 import {tr,locale} from './locale';
@@ -35,6 +36,7 @@ function validate(x){
   const ids=new Set();
   for(const t of x.styles){
     requireValue(validName(t.name)&&validName(t.id)&&!ids.has(t.id)&&int(t.weight,1,1000)&&typeof t.italic==='boolean'&&typeof t.ps==='string'&&/^[A-Za-z0-9-]{0,63}$/.test(t.ps),'Invalid style.');ids.add(t.id);
+    requireValue(t.italicAngle===undefined||Number.isFinite(t.italicAngle)&&t.italicAngle>=0&&t.italicAngle<=30,'Invalid style.');
     t.widthClass=t.widthClass??5;requireValue(int(t.widthClass,1,9),'Invalid width class.');
     t.metrics={...metrics2,...t.metrics};for(const k of Object.keys(metrics2))requireValue(int(t.metrics[k],-4096,4096),'Invalid guide metrics.');
     requireValue(t.nameAr===undefined||typeof t.nameAr==='string'&&t.nameAr.length<=128,'Invalid metadata.');
@@ -211,6 +213,21 @@ for(const k of ['left','right','width'])$(k).onchange=run(()=>{
 click('addStyle',()=>{$('newStyleBox').hidden=false;$('newStyle').focus();});
 click('createStyle',()=>{const name=$('newStyle').value.trim();requireValue(validName(name)&&!p.styles.some(t=>t.name===name),'Choose a unique style name.');
   s=freshStyle(name);p.styles.push(s);selected=null;clearReport();$('newStyleBox').hidden=true;$('newStyle').value='';persist();refresh();
+});
+const makePresets={'Light':[-14,0,300],'Bold':[22,0,700],'Italic':[0,10,400],'Light Italic':[-14,10,300],'Bold Italic':[22,10,700]};
+$('mkPreset').onchange=()=>{const [d,a,w]=makePresets[$('mkPreset').value];$('mkName').value=$('mkPreset').value;$('mkDelta').value=d;$('mkSlant').value=a;$('mkWeight').value=w;};
+click('makeStyle',async()=>{
+  if(busy)return;const name=$('mkName').value.trim(),delta=+$('mkDelta').value,slant=+$('mkSlant').value,weight=+$('mkWeight').value;
+  requireValue(validName(name)&&!p.styles.some(t=>t.name===name),'Choose a unique style name.');
+  requireValue(int(delta,-60,80)&&Number.isFinite(slant)&&slant>=0&&slant<=20,'Stroke change must be −60 to 80 units and slant 0–20°.');
+  requireValue(int(weight,1,1000),'Weight must be 1–1000.');
+  requireValue(Object.values(s.glyphs).some(g=>g.d),'Load drawn glyphs in this style first.');
+  busy=true;$('makeStyle').disabled=true;const from=s;
+  try{
+    const {style,failed}=await makeStyleAsync(p,from,{id:id(),name,weight,italic:slant>0,delta,slant,slantArabic:$('mkArabic').checked},(i,n)=>note(tr('Making style')+' '+i+'/'+n+'…'));
+    p.styles.push(style);s=style;selected=null;clearReport();persist();refresh();
+    note(tr('Made')+' '+name+' '+tr('from')+' '+from.name+'.'+(failed.length?' '+tr('Kept unchanged')+': '+failed.map(k=>String.fromCodePoint(cpOf(k))).join(' '):'')+' '+tr('Reprint its frames to touch up the drawings.'));
+  }finally{busy=false;$('makeStyle').disabled=false;}
 });
 const kerning=installKerning({$,tr,click,run,send,note,persist,page,project:()=>p,style:()=>s,ready:()=>ready});
 let suggestion=null,undo=null;

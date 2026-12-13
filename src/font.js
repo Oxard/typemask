@@ -93,13 +93,14 @@ function finish(buffer,pairs,s,version,indices,nameTables,alts,names,specials=[]
   const layout=shapeTables(indices,s,alts,[false,true].flatMap(rtl=>{const rows=pairs.filter(r=>r.rtl===rtl);return rows.length?[pairPosition(rows,rtl)]:[];}),specials);
   for(const [name,bytes] of Object.entries(layout))if(bytes)tables.set(name,bytes);
   new DataView(tables.get('hhea').buffer).setInt16(8,s.metrics.gap);
+  if(s.italic&&s.italicAngle){const h=new DataView(tables.get('hhea').buffer);h.setInt16(18,1000);h.setInt16(20,Math.round(1000*Math.tan(s.italicAngle*Math.PI/180)));}
   const os=new DataView(tables.get('OS/2').buffer);
   os.setInt16(72,s.metrics.gap);os.setUint16(6,s.widthClass||5);
   if([...indices.keys()].some(cp=>cp>=0x600&&cp<=0x6ff)&&os.byteLength>=86)os.setUint32(78,os.getUint32(78)|64);
   const head=new DataView(tables.get('head').buffer);
   head.setUint32(8,0);head.setUint16(44,(s.weight>=700?1:0)|(s.italic?2:0));
   head.setUint32(4,Math.round(Number(version)*65536));
-  new DataView(tables.get('post').buffer).setInt32(4,(s.italic?-12:0)*65536);
+  new DataView(tables.get('post').buffer).setInt32(4,Math.round((s.italic?-(s.italicAngle??12):0)*65536));
   const count=tables.size,exp=Math.floor(Math.log2(count)),search=16*Math.pow(2,exp);
   let offset=12+16*count,headOff;
   const out=new Uint8Array(offset+[...tables.values()].reduce((n,b)=>n+4*Math.ceil(b.length/4),0)),outView=new DataView(out.buffer);
@@ -170,11 +171,24 @@ export function compile(p,s,format){
   const flags=(s.italic?1:0)|(s.weight>=700?32:0);
   const f=new ot.Font({familyName:p.family,styleName:s.name,postScriptName:psName(p,s),unitsPerEm:1024,ascender:m.asc,descender:m.asc-1024,glyphs,
     designer:p.designer,designerURL:p.website,license:p.license,copyright:p.copyright,version:'Version '+p.version,
-    tables:{os2:{usWeightClass:s.weight,fsSelection:flags||(s.weight===400?64:0),sCapHeight:m.cap,sxHeight:m.xh,usWinAscent:Math.max(m.asc,...glyphs.map(g=>g.getBoundingBox().y2)),usWinDescent:Math.max(1024-m.asc,...glyphs.map(g=>-g.getBoundingBox().y1))}}});
+    tables:{os2:{usWeightClass:s.weight,fsSelection:flags||64,sCapHeight:m.cap,sxHeight:m.xh,usWinAscent:Math.max(m.asc,...glyphs.map(g=>g.getBoundingBox().y2)),usWinDescent:Math.max(1024-m.asc,...glyphs.map(g=>-g.getBoundingBox().y1))}}});
+  // Styles other than Regular, Bold, Italic and Bold Italic get their own legacy family ("RQ Sans Light")
+  // so apps list them; the typographic family (name IDs 16/17) groups them all under the family.
+  const ribbi=n=>['regular','bold','italic','bold italic'].includes(n.trim().toLowerCase());
+  const legacy=(family,style)=>{
+    if(ribbi(style))return {fontFamily:family,fontSubfamily:style};
+    const base=style.replace(/\s*(italic|oblique|مائل)\s*/gi,' ').trim()||style;
+    return {fontFamily:family+' '+base,fontSubfamily:s.italic?'Italic':'Regular'};
+  };
+  if(!ribbi(s.name)){
+    Object.assign(f.names,Object.fromEntries(Object.entries(legacy(p.family,s.name)).map(([k,v])=>[k,{en:v}])));
+    f.names.preferredFamily={en:p.family};f.names.preferredSubfamily={en:s.name};
+  }
   if(p.familyAr||s.nameAr){
-    const family=p.familyAr||p.family,style=s.nameAr||s.name;
-    for(const [key,value] of Object.entries({fontFamily:family,fontSubfamily:style,fullName:family+' '+style})){
-      f.names[key].ar=value;f.names[key]['ar-IQ']=value;f.names[key]['ar-SA']=value;
+    const family=p.familyAr||p.family,style=s.nameAr||s.name,l=ribbi(s.name)?{fontFamily:family,fontSubfamily:style}:legacy(family,style);
+    const all={...l,fullName:family+' '+style,...(ribbi(s.name)?{}:{preferredFamily:family,preferredSubfamily:style})};
+    for(const [key,value] of Object.entries(all)){
+      f.names[key]=f.names[key]||{};f.names[key].ar=value;f.names[key]['ar-IQ']=value;f.names[key]['ar-SA']=value;
     }
   }
   let buf=f.toArrayBuffer();

@@ -14,6 +14,7 @@
     "fonteditor-core": "^2.6.3",
     "opentype.js": "^1.3.4",
     "paper": "^0.12.18",
+    "paperjs-offset": "^2.2.2",
     "svgpath": "^2.6.0"
   },
   "private": true
