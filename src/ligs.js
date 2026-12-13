@@ -4,20 +4,21 @@ import {formOf} from './arabic';
 // Ligatures ("special words"): one glyph drawn for a whole sequence, such as الله or fi.
 // Each ligature is stored as an ordinary encoded glyph. Known ones use their Unicode code point
 // (ﷲ U+FDF2, ﬁ U+FB01 ...). Others get a stable Private Use code point kept in p.ligatureMap.
-export const KNOWN=new Map([['الله',0xfdf2],['ff',0xfb00],['fi',0xfb01],['fl',0xfb02],['ffi',0xfb03],['ffl',0xfb04],['st',0xfb06]]);
+export const KNOWN=new Map([['الله',0xfdf2],['بسم الله الرحمن الرحيم',0xfdfd],['صلى الله عليه وسلم',0xfdfa],['جل جلاله',0xfdfb],['ff',0xfb00],['fi',0xfb01],['fl',0xfb02],['ffi',0xfb03],['ffl',0xfb04],['st',0xfb06]]);
 export const PUA=[0xe000,0xf8ff];
 const TAGS=new Set(['liga','dlig']);
 const isArabicLetter=cp=>!!forms[cp];
 
-// Lines: "الله", "محمد dlig", "fi". Returns {list:[{text,cps,cp,tag}],map,errors}.
+// Lines: "الله", "محمد dlig", "fi", or a phrase such as "بسم الله الرحمن الرحيم". Returns {list:[{text,cps,cp,tag}],map,errors}.
 export function parseLigatures(text,oldMap={}){
   const list=[],errors=[],map={},used=new Set(Object.values(oldMap||{}).map(Number));
   const seen=new Set();
   for(const raw of String(text||'').split(/\r?\n/)){
     const line=raw.trim();if(!line)continue;
-    const parts=line.split(/\s+/),word=parts.shift(),tag=(parts[0]||'liga').toLowerCase();
-    const cps=[...word].map(c=>c.codePointAt(0));
-    if(cps.length<2||cps.length>12||parts.length>1||!TAGS.has(tag)||cps.some(cp=>cp===0x640||/\s/u.test(String.fromCodePoint(cp)))){errors.push(line);continue;}
+    const parts=line.split(/\s+/),last=parts[parts.length-1].toLowerCase(),tag=parts.length>1&&TAGS.has(last)?last:'liga';
+    if(parts.length>1&&TAGS.has(last))parts.pop();
+    const word=parts.join(' '),cps=[...word].map(c=>c.codePointAt(0));
+    if(cps.length<2||cps.length>40||cps.some(cp=>cp===0x640||(/\s/u.test(String.fromCodePoint(cp))&&cp!==32))){errors.push(line);continue;}
     if(seen.has(word))continue;seen.add(word);
     let cp=KNOWN.get(word)??Number(oldMap?.[word]);
     if(!cp){cp=PUA[0];while(used.has(cp))cp++;if(cp>PUA[1]){errors.push(line);continue;}}
