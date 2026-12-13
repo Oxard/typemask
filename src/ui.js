@@ -1,6 +1,6 @@
 import {makeStyleAsync} from './style';
 import {installKerning} from './kerning-ui';
-import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,metrics2,missingForms} from './arabic';
+import {letters,marks,ligatures,expand,info,isLetter,isMark,anchorNames,anchors,metrics2,missingForms,shown} from './arabic';
 import {tr,locale} from './locale';
 import {outline,bounds,spacing,compile,psName} from './font';
 import {zipSync} from 'fflate';
@@ -64,7 +64,7 @@ const click=(name,fn)=>$(name).onclick=run(fn);
 const elem=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
 const presets={'Uppercase':'ABCDEFGHIJKLMNOPQRSTUVWXYZ','Lowercase':'abcdefghijklmnopqrstuvwxyz','Digits':'0123456789','Punctuation':'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~','Symbols':'©®™°±×÷€£¥•–—…','Accented Latin':Array.from({length:64},(_,i)=>String.fromCodePoint(192+i)).join('').replace(/[×÷]/g,''),'Spacing':' \u00a0\u2002\u2003\u2009'};
 const punctuation='،؛؟٪٫٬',digits='٠١٢٣٤٥٦٧٨٩';
-Object.assign(presets,{'Arabic letters':letters,'Arabic vowels':marks,'Arabic digits':digits,'Arabic punctuation':punctuation,'Lam–alef ligatures':String.fromCodePoint(...ligatures)});
+Object.assign(presets,{'Arabic letters':letters,'Arabic vowels':marks,'Arabic digits':digits,'Arabic punctuation':punctuation,'Lam–alef ligatures':String.fromCodePoint(...ligatures),'Persian letters':'پچژگکیۀ','Kurdish letters':'ڕڵێەۆڤھ'});
 const englishRequired=Array.from({length:94},(_,i)=>i+33);
 const arabicRequired=expand([...letters+marks+digits+punctuation].map(c=>c.codePointAt(0))).concat(ligatures);
 function gaps(style,mode){
@@ -74,7 +74,7 @@ function gaps(style,mode){
 }
 function coverage(){
   const mode=$('checkMode').value,arr=gaps(s,mode);
-  $('coverage').textContent=arr.length?tr('Missing')+' ('+arr.length+') · '+arr.map(cp=>String.fromCodePoint(cp)).join(' '):mode==='draft'?tr('Draft coverage')+' · '+Object.keys(s.glyphs).length:tr('Coverage complete.');
+  $('coverage').textContent=arr.length?tr('Missing')+' ('+arr.length+') · '+arr.map(shown).join(' '):mode==='draft'?tr('Draft coverage')+' · '+Object.keys(s.glyphs).length:tr('Coverage complete.');
 }
 $('checkMode').onchange=()=>{p.coverageMode=$('checkMode').value;persist();coverage();};
 for(const [name,chars] of Object.entries(presets)){
@@ -84,7 +84,7 @@ $('kit').onchange=()=>{
   const mode=$('kit').value;if(mode==='custom')return;
   for(const box of $('sets').querySelectorAll('input')){
     const ar=box.dataset.name.startsWith('Arabic')||box.dataset.name.startsWith('Lam');
-    box.checked=(ar?mode!=='en':mode!=='ar')||box.dataset.name==='Spacing';
+    box.checked=/^(Persian|Kurdish)/.test(box.dataset.name)?false:(ar?mode!=='en':mode!=='ar')||box.dataset.name==='Spacing';
   }
   $('custom').value='';printCount();
 };
@@ -124,7 +124,7 @@ function refresh(){
   for(const k of ['family','version','designer','website','copyright','license'])$(k).value=p[k];
   for(const k of ['weight','italic','ps'])$(k).value=s[k];$('ps').placeholder=psName(p,s);
   $('styleName').value=s.name;for(const k of ['asc','cap','xh',...Object.keys(metrics2)])$(k).value=s.metrics[k];$('desc').textContent=(p.language==='ar'?'عمق النوازل ':'Descender ')+(s.metrics.asc-1024)+(p.language==='ar'?' وحدة · ١٠٢٤ وحدة لكل em':' units · 1024 units per em');
-  $('grid').replaceChildren(...Object.keys(s.glyphs).map(k=>{const b=elem('button',wordOf(cpOf(k))?.text||String.fromCodePoint(cpOf(k)).trim()||'␣');if(isAltKey(k))b.append(elem('sup',altOf(k)));b.className=selected===k?'on':'';b.title=label(k);b.onclick=()=>{selected=k;refresh();};return b;}));
+  $('grid').replaceChildren(...Object.keys(s.glyphs).map(k=>{const b=elem('button',wordOf(cpOf(k))?.text||shown(cpOf(k)).trim()||'␣');if(isAltKey(k))b.append(elem('sup',altOf(k)));b.className=selected===k?'on':'';b.title=label(k);b.onclick=()=>{selected=k;refresh();};return b;}));
   const g=selected!=null&&s.glyphs[selected];$('spacing').hidden=!g;
   if(g){anchorEditor(g);for(const k of ['left','right','width'])$(k).disabled=isMark(cpOf(selected));const sp=spacing(g);$('glyphTitle').textContent=label(selected);$('left').value=sp.left;$('right').value=sp.right;$('width').value=g.width;}
   $('reprint').hidden=!Object.keys(s.glyphs).length;$('alts').value=p.alternates||'';$('ligs').value=p.ligatures||'';printCount();if(active==='Preview')run(proof)();
@@ -283,7 +283,7 @@ const filename=s=>s.replace(/[^\p{L}\p{N} ._-]+/gu,'_').trim()||'Typemask';
 click('export',()=>{
   const format=$('format').value,mode=$('checkMode').value;
   if(mode!=='draft')for(const style of ($('scope').value==='active'?[s]:p.styles.filter(t=>Object.values(t.glyphs).some(g=>g.d)))){
-    const arr=gaps(style,mode);requireValue(!arr.length,style.name+' · '+tr('Missing')+' ('+arr.length+') '+arr.slice(0,16).map(cp=>String.fromCodePoint(cp)).join(' '));
+    const arr=gaps(style,mode);requireValue(!arr.length,style.name+' · '+tr('Missing')+' ('+arr.length+') '+arr.slice(0,16).map(shown).join(' '));
   }
   if(format==='vf'){
     const light=+$('vfLight').value,bold=+$('vfBold').value;

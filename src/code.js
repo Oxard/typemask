@@ -1,6 +1,6 @@
 import {selectedRows,readRows,printKern} from './kerning-sheet';
 import {lessons} from './instructions';
-import {info,isLetter,isMark,anchorNames,anchors} from './arabic';
+import {info,isLetter,isMark,anchorNames,anchors,shown} from './arabic';
 const key = 'tmGlyph';
 const role = 'tmRole';
 const post = m => figma.ui.postMessage(m);
@@ -80,7 +80,7 @@ async function print(m){
     for(let i=0;i<m.entries.length;i++){
       if(i&&i%16===0)await new Promise(resolve=>setTimeout(resolve,0));
       const {cp,alt,word,width,shift,d,anchors:custom}=m.entries[i];
-      const ch=String.fromCodePoint(cp), name=word?word+' · special word / كلمة خاصة  U+'+cp.toString(16).toUpperCase():(isLetter(cp)?ch+' · '+info(cp).form+' / '+({isolated:'منفصل',final:'نهائي',initial:'أولي',medial:'وسطي'})[info(cp).form]:isMark(cp)?'◌'+ch+' · Mark / حركة':ch.trim()||'Space')+(alt?' · '+alt:'')+'  U+'+cp.toString(16).toUpperCase().padStart(4,'0');
+      const ch=shown(cp), name=word?word+' · special word / كلمة خاصة  U+'+cp.toString(16).toUpperCase():(isLetter(cp)?ch+' · '+info(cp).form+' / '+({isolated:'منفصل',final:'نهائي',initial:'أولي',medial:'وسطي'})[info(cp).form]:isMark(cp)?'◌'+ch+' · Mark / حركة':ch.trim()||'Space')+(alt?' · '+alt:'')+'  U+'+cp.toString(16).toUpperCase().padStart(4,'0');
       const W=wide(m.entries[i]),f=frame(sheet,name,W,1024,spots[i][0],spots[i][1]);
       f.fills=paint(1,1,1);f.setPluginData(key,JSON.stringify(alt?{project:m.project,style:m.style,cp,alt}:{project:m.project,style:m.style,cp}));
       const guides=frame(f,'Guides',W,1024);guides.setPluginData(role,'guides');

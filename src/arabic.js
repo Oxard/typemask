@@ -1,4 +1,8 @@
-import forms from './forms.json';
+import presentation from './forms.json';
+// Letters Unicode gives no presentation forms get private-use slots (U+F600–F6FF) for their joining forms.
+export const EXTRA_FORMS={0x695:{final:0xf600},0x6b5:{final:0xf601,initial:0xf602,medial:0xf603},0x6ce:{final:0xf604,initial:0xf605,medial:0xf606},0x6d5:{final:0xf607}};
+export const EXTRA_RANGE=[0xf600,0xf6ff];
+const forms={...presentation};for(const [cp,v] of Object.entries(EXTRA_FORMS))if(!forms[cp])forms[cp]=v;
 export const letters='ءآأؤإئابتةثجحخدذرزسشصضطظعغـفقكلمنهوىيٱ';
 export const lamPairs=[0x622,0x623,0x625,0x627];
 export const marks='ًٌٍَُِّْٰٕٓٔ';
@@ -44,4 +48,11 @@ export function missingForms(glyphs){
   for(let i=0;i<4;i++)if(glyphs[0x644]?.d&&glyphs[lamPairs[i]]?.d)
     for(const cp of ligatures.slice(i*2,i*2+2))if(!glyphs[cp]?.d)wanted.add(cp);
   return [...wanted];
+}
+
+// Text to show for a glyph: private-use joining forms appear as their letter with tatweels (ـڵـ).
+export function shown(cp){
+  if(cp>=EXTRA_RANGE[0]&&cp<=EXTRA_RANGE[1]&&reverse.has(cp)){const {base,form}=reverse.get(cp),ch=String.fromCodePoint(base);
+    return form==='initial'?ch+'ـ':form==='medial'?'ـ'+ch+'ـ':form==='final'?'ـ'+ch:ch;}
+  return String.fromCodePoint(cp);
 }

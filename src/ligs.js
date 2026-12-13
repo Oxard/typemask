@@ -21,7 +21,7 @@ export function parseLigatures(text,oldMap={}){
     if(cps.length<2||cps.length>40||cps.some(cp=>cp===0x640||(/\s/u.test(String.fromCodePoint(cp))&&cp!==32))){errors.push(line);continue;}
     if(seen.has(word))continue;seen.add(word);
     let cp=KNOWN.get(word)??Number(oldMap?.[word]);
-    if(!cp){cp=PUA[0];while(used.has(cp))cp++;if(cp>PUA[1]){errors.push(line);continue;}}
+    if(!cp){cp=PUA[0];while(used.has(cp)||cp>=0xf600&&cp<=0xf6ff)cp++;if(cp>PUA[1]){errors.push(line);continue;}}
     used.add(cp);if(!KNOWN.has(word))map[word]=cp;
     list.push({text:word,cps,cp,tag});
   }

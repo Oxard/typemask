@@ -8,7 +8,7 @@ import {anchors,anchorNames,below,isMark,metrics2} from './arabic';
 import {parseKey} from './alts';
 import {ligatureByCp} from './ligs';
 
-const arabicCp=cp=>cp>=0x600&&cp<=0x6ff||cp>=0x750&&cp<=0x77f||cp>=0x8a0&&cp<=0x8ff||cp>=0xfb50&&cp<=0xfdff||cp>=0xfe70&&cp<=0xfeff;
+const arabicCp=cp=>cp>=0xf600&&cp<=0xf6ff||cp>=0x600&&cp<=0x6ff||cp>=0x750&&cp<=0x77f||cp>=0x8a0&&cp<=0x8ff||cp>=0xfb50&&cp<=0xfdff||cp>=0xfe70&&cp<=0xfeff;
 const scope=(()=>{let s;return()=>{if(!s){s=new paper.PaperScope();s.setup(new s.Size(1,1));}s.activate();return s;};})();
 
 // Font-unit Y (up from baseline) after weight change: piecewise linear through
