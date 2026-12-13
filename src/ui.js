@@ -1,5 +1,6 @@
 import {makeStyleAsync} from './style';
 import {installKerning} from './kerning-ui';
+import {VERSION,checkUpdate} from './update';
 import {buildAccents,ACCENT_CHARS} from './accents';
 import {makeTabular,makeOldstyle,fillPersian,label as numLabel} from './numbers';
 import {parseGroups,setGroups,isKey,suggestGroups} from './kerning';
@@ -242,6 +243,15 @@ click('buildAccents',()=>{
 for(const [id,fn] of [['makeTnum',makeTabular],['makeOnum',makeOldstyle],['fillPersian',fillPersian]])click(id,()=>{
   const made=fn(s);persist();refresh();
   $('numberReport').textContent=tr('Made')+' '+made.length+(made.length?': '+made.map(numLabel).join(' '):' · '+tr('Draw the digits first (or they are already made).'));
+});
+$('versionLine').textContent='TypeMask '+VERSION;
+click('checkUpdate',async()=>{
+  $('updateReport').textContent=tr('Checking…');$('updateLink').hidden=true;
+  const r=await checkUpdate();
+  if(!r.configured){$('updateReport').textContent=tr('This copy has no update source yet. New versions arrive from Claude in your project.');return;}
+  if(!r.available){$('updateReport').textContent=tr('You have the latest version')+' ('+r.current+').';return;}
+  $('updateReport').textContent=tr('New version')+' '+r.latest+(r.notes?'\n'+r.notes:'')+'\n'+tr('Download it, unzip it over your TypeMask folder, then reopen the plugin.');
+  if(r.url){$('updateLink').href=r.url;$('updateLink').hidden=false;}
 });
 click('saveGroups',()=>{
   const text=$('kernGroups').value,{groups,errors}=parseGroups(text);
