@@ -1,7 +1,9 @@
-# Pushing a tag like v3.2.0 builds the plugin and publishes a GitHub release with Typemask-v<version>.zip.
-# The plugin's "Check for updates" button reads the latest release.
+# Publishing a GitHub release (or pushing a tag like v3.2.0) builds the plugin and attaches
+# Typemask-v<version>.zip to the release. The plugin's "Check for updates" button reads the latest release.
 name: Release
 on:
+  release:
+    types: [published]
   push:
     tags: ['v*']
 permissions:
@@ -16,10 +18,14 @@ jobs:
           node-version: 20
       - run: npm ci
       - run: npm run release
-      - name: Publish release
+      - name: Attach the plugin zip
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="${GITHUB_REF_NAME}"
           ZIP="Typemask-v$(node -p "require('./package.json').version").zip"
-          NOTES=release-notes.md
-          gh release create "$GITHUB_REF_NAME" "$ZIP" --title "TypeMask ${GITHUB_REF_NAME#v}" --notes-file "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --title "TypeMask ${TAG#v}" --notes-file release-notes.md
+          fi
