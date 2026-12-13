@@ -1,9 +1,7 @@
-# Publishing a GitHub release (or pushing a tag like v3.2.0) builds the plugin and attaches
+# Publishing a GitHub release with a new tag (or pushing a tag like v3.2.0) builds the plugin and attaches
 # Typemask-v<version>.zip to the release. The plugin's "Check for updates" button reads the latest release.
 name: Release
 on:
-  release:
-    types: [published]
   push:
     tags: ['v*']
 permissions:
